@@ -1,6 +1,6 @@
 import type { Browser, Page } from 'playwright';
 import type { CommerceApi } from './api.ts';
-import { payOnCreemCheckout } from './pay.ts';
+import { openClaimSuccess, payOnCreemCheckout } from './pay.ts';
 import { normalizeAccessKey } from './sanitize.ts';
 
 function sleep(ms: number) {
@@ -88,10 +88,16 @@ export async function readerPurchaseAndUnlock(
 		});
 		await page.locator('#mdf-access-card').waitFor({ state: 'visible', timeout: 45_000 });
 		await page.locator('#mdf-commerce-offers').waitFor({ state: 'visible', timeout: 45_000 });
-		await page.locator('#mdf-commerce-offers .mdf-commerce-offer').waitFor({ state: 'visible', timeout: 30_000 });
+		// Themes may render more than one offer card (e.g. dual layouts); use the first.
+		await page
+			.locator('#mdf-commerce-offers .mdf-commerce-offer')
+			.first()
+			.waitFor({ state: 'visible', timeout: 30_000 });
 
 		const priceBtn = page
-			.locator('#mdf-commerce-offers button.mdf-commerce-price')
+			.locator('#mdf-commerce-offers .mdf-commerce-offer')
+			.first()
+			.locator('button.mdf-commerce-price')
 			.filter({ hasText: opts.priceButtonText ?? /one.?time/i })
 			.first();
 		await priceBtn.waitFor({ state: 'visible', timeout: 30_000 });
@@ -110,7 +116,7 @@ export async function readerPurchaseAndUnlock(
 		if (!pay.ok) throw new Error(pay.blocked);
 
 		if (pay.via === 'creem_getCheckout' || !page.url().includes('ci=')) {
-			await page.goto(pay.successUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+			await openClaimSuccess(page, pay.successUrl);
 		}
 
 		const success = new URL(page.url());
@@ -120,11 +126,32 @@ export async function readerPurchaseAndUnlock(
 
 		await page.locator('.mdf-purchase__key').waitFor({ state: 'visible', timeout: 180_000 });
 		let key = normalizeAccessKey(await page.locator('.mdf-purchase__key').innerText());
+		let unlockUrl: string | null | undefined;
 		if (!key || key.length < 8) {
 			const claim = await claimUntilReady(opts.api, intentId, token, success.search);
 			key = normalizeAccessKey(claim.key || '');
+			unlockUrl = claim.unlockUrl;
+		} else {
+			// Prefer the on-page "Open content" href when present (catches doubled /s/{id}/).
+			unlockUrl = await page
+				.locator('.mdf-purchase a[href*="#mdf-key="]')
+				.first()
+				.getAttribute('href')
+				.catch(() => null);
 		}
 		if (!key) throw new Error('purchase Key empty after claim');
+		if (unlockUrl) {
+			const path = (() => {
+				try {
+					return new URL(unlockUrl!, page.url()).pathname;
+				} catch {
+					return unlockUrl!;
+				}
+			})();
+			if (/\/s\/[^/]+\/s\/[^/]+\//.test(path)) {
+				throw new Error(`claim unlockUrl doubled share prefix: ${unlockUrl}`);
+			}
+		}
 
 		await unlockPageWithKey(page, siteUrl(opts.publicBaseUrl, opts.lockedPageRel), key, opts.canary);
 		return { key, successUrl: page.url() };

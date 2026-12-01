@@ -6,6 +6,9 @@ export type PayResult =
 	| { ok: true; successUrl: string; via: 'redirect' | 'creem_getCheckout' }
 	| { ok: false; blocked: string; url: string };
 
+const CARD_DIGITS = CREEM_TEST_SUCCESS_CARD.replace(/\D/g, '');
+const CARD_SPACED = CARD_DIGITS.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
+
 function sleep(ms: number) {
 	return new Promise((r) => setTimeout(r, ms));
 }
@@ -91,11 +94,129 @@ async function lookupPaidSuccessUrl(
 	return null;
 }
 
+async function hasInvalidCard(page: Page): Promise<boolean> {
+	if (await page.getByText(/Invalid card number/i).isVisible().catch(() => false)) return true;
+	for (const frame of page.frames()) {
+		const hit = await frame.getByText(/Invalid card number/i).isVisible().catch(() => false);
+		if (hit) return true;
+	}
+	return false;
+}
+
+async function readNumberValue(page: Page): Promise<string> {
+	const card = page.frameLocator('iframe[title="card-form"]');
+	const number = card.locator('input[name="number"]');
+	const raw = (await number.inputValue().catch(() => '')) || '';
+	return raw.replace(/\D/g, '');
+}
+
+async function tryCopySuccessfulPaymentCard(page: Page): Promise<boolean> {
+	const row = page.locator('text=/Successful payment/i').first();
+	if (!(await row.isVisible().catch(() => false))) return false;
+	const copyNear = row
+		.locator('xpath=ancestor::*[self::div or self::li or self::section][1]//button[contains(., "Copy")]')
+		.first();
+	const copyBtn = (await copyNear.isVisible().catch(() => false))
+		? copyNear
+		: page.getByRole('button', { name: /^Copy$/i }).first();
+	if (!(await copyBtn.isVisible().catch(() => false))) return false;
+	await copyBtn.click().catch(() => undefined);
+	await sleep(400);
+	return true;
+}
+
+async function clearAndFocusNumber(page: Page) {
+	const card = page.frameLocator('iframe[title="card-form"]');
+	const number = card.locator('input[name="number"]');
+	await number.click({ clickCount: 3 }).catch(() => number.click());
+	await number.fill('').catch(() => undefined);
+	return number;
+}
+
+async function pasteOrTypeCardNumber(page: Page, digits: string, spaced: string): Promise<void> {
+	const number = await clearAndFocusNumber(page);
+	const pasted = await page
+		.evaluate(async () => {
+			try {
+				const text = await navigator.clipboard.readText();
+				return (text || '').replace(/\D/g, '');
+			} catch {
+				return '';
+			}
+		})
+		.catch(() => '');
+	if (pasted.length >= 15) {
+		await number.press('ControlOrMeta+v').catch(async () => {
+			await number.pressSequentially(pasted, { delay: 35 });
+		});
+		await sleep(300);
+		if ((await readNumberValue(page)).length >= 15) return;
+	}
+	for (const candidate of [spaced, digits]) {
+		await clearAndFocusNumber(page);
+		await number.fill(candidate).catch(() => undefined);
+		await sleep(250);
+		if ((await readNumberValue(page)).length >= 15) return;
+		await clearAndFocusNumber(page);
+		await number.pressSequentially(candidate, { delay: 45 });
+		await sleep(250);
+		if ((await readNumberValue(page)).length >= 15) return;
+	}
+}
+
+async function fillCardFields(page: Page, buyerName: string): Promise<void> {
+	const holder = page.locator('input[name="cardHolderName"]');
+	await holder.waitFor({ state: 'visible', timeout: 15_000 });
+	await holder.fill(buyerName);
+
+	await tryCopySuccessfulPaymentCard(page);
+
+	const card = page.frameLocator('iframe[title="card-form"]');
+	const exp = card.locator('input[name="expirationDate"]');
+	const cvv = card.locator('input[name="cvv"]');
+
+	await pasteOrTypeCardNumber(page, CARD_DIGITS, CARD_SPACED);
+
+	await exp.click({ clickCount: 3 }).catch(() => exp.click());
+	await exp.fill('');
+	await exp.pressSequentially('1230', { delay: 45 });
+	await cvv.click({ clickCount: 3 }).catch(() => cvv.click());
+	await cvv.fill('');
+	await cvv.pressSequentially('123', { delay: 45 });
+	await sleep(500);
+}
+
+/**
+ * Navigate to claim success URL with retries.
+ * Creem often starts its own redirect while getCheckout already returned —
+ * concurrent navigations surface as net::ERR_ABORTED.
+ */
+export async function openClaimSuccess(page: Page, successUrl: string): Promise<void> {
+	for (let attempt = 0; attempt < 5; attempt++) {
+		if (isClaimSuccessUrl(page.url())) return;
+		try {
+			await page.goto(successUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+			if (isClaimSuccessUrl(page.url())) return;
+		} catch (err) {
+			if (isClaimSuccessUrl(page.url())) return;
+			const msg = String(err);
+			const retryable = /ERR_ABORTED|Navigation interrupted|interrupted by another|net::ERR_/i.test(msg);
+			if (!retryable && attempt >= 2) throw err;
+			await sleep(700 * (attempt + 1));
+		}
+	}
+	if (!isClaimSuccessUrl(page.url())) {
+		await page.goto(successUrl, { waitUntil: 'load', timeout: 60_000 });
+	}
+}
+
 export async function payOnCreemCheckout(
 	page: Page,
 	opts: { checkoutUrl: string | null; email: string; creemApiKey: string; buyerName?: string },
 ): Promise<PayResult> {
 	const buyerName = opts.buyerName ?? 'Garden E2E Buyer';
+	// Clipboard paste of Creem's "Successful payment" test card is the most reliable fill path.
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
 	if (opts.checkoutUrl) {
 		await page.goto(opts.checkoutUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
 	}
@@ -140,7 +261,6 @@ export async function payOnCreemCheckout(
 		await page.getByRole('button', { name: /Pay \$|Subscribe/i }).waitFor({ state: 'visible', timeout: 20_000 });
 	}
 
-	// Prefer the Card rail over Google Pay / Alipay so the card-form iframe mounts.
 	const cardRail = page.getByRole('button', { name: /^Card$/i }).or(page.getByText(/^Card$/i)).first();
 	if (await cardRail.isVisible().catch(() => false)) {
 		await cardRail.click().catch(() => undefined);
@@ -154,7 +274,14 @@ export async function payOnCreemCheckout(
 		const text = await visibleText(page);
 		const blocked = detectBlocker(page.url(), text);
 		const pulled = await lookupPaidSuccessUrl(opts.creemApiKey, checkoutRef);
-		if (pulled) return { ok: true, successUrl: pulled, via: 'creem_getCheckout' };
+		if (pulled) {
+			await openClaimSuccess(page, pulled);
+			return {
+				ok: true,
+				successUrl: isClaimSuccessUrl(page.url()) ? page.url() : pulled,
+				via: 'creem_getCheckout',
+			};
+		}
 		return {
 			ok: false,
 			blocked:
@@ -164,46 +291,64 @@ export async function payOnCreemCheckout(
 		};
 	}
 
-	const holder = page.locator('input[name="cardHolderName"]');
-	await holder.waitFor({ state: 'visible', timeout: 15_000 });
-	await holder.fill(buyerName);
-	const card = page.frameLocator('iframe[title="card-form"]');
-	const number = card.locator('input[name="number"]');
-	const exp = card.locator('input[name="expirationDate"]');
-	const cvv = card.locator('input[name="cvv"]');
-	await number.click();
-	await number.fill('');
-	await number.pressSequentially(CREEM_TEST_SUCCESS_CARD, { delay: 40 });
-	await exp.click();
-	await exp.fill('');
-	await exp.pressSequentially('1230', { delay: 40 });
-	await cvv.click();
-	await cvv.fill('');
-	await cvv.pressSequentially('123', { delay: 40 });
-	await sleep(800);
+	let filledOk = false;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		await fillCardFields(page, buyerName);
+		const digits = await readNumberValue(page);
+		const invalid = await hasInvalidCard(page);
+		if (digits.length >= 15 && !invalid) {
+			filledOk = true;
+			break;
+		}
+		await sleep(400);
+	}
+	if (!filledOk) {
+		const text = await visibleText(page);
+		return {
+			ok: false,
+			blocked: `Invalid card number after fill retries at ${redactUrl(page.url())}: ${redactPageText(text)}`,
+			url: page.url(),
+		};
+	}
 
 	const payBtn = page.locator('button[type="submit"]').filter({ hasText: /Pay|Subscribe/i });
 	await payBtn.waitFor({ state: 'visible', timeout: 15_000 });
-	await page.waitForFunction(() => {
-		const btn = [...document.querySelectorAll('button[type="submit"]')].find((el) =>
-			/Pay|Subscribe/i.test(el.textContent || ''),
-		);
-		return !!btn && !(btn as HTMLButtonElement).disabled;
-	}, { timeout: 20_000 }).catch(() => undefined);
+	await page
+		.waitForFunction(() => {
+			const btn = [...document.querySelectorAll('button[type="submit"]')].find((el) =>
+				/Pay|Subscribe/i.test(el.textContent || ''),
+			);
+			return !!btn && !(btn as HTMLButtonElement).disabled;
+		}, { timeout: 20_000 })
+		.catch(() => undefined);
 	await payBtn.click();
 
 	const ref = checkoutRefFromUrl(page.url()) || checkoutRef;
 	const payStarted = Date.now();
 	const deadline = payStarted + 120_000;
 	let reclicked = false;
+	let refillTried = false;
 	while (Date.now() < deadline) {
 		if (isClaimSuccessUrl(page.url())) {
 			return { ok: true, successUrl: page.url(), via: 'redirect' };
 		}
 		const pulled = await lookupPaidSuccessUrl(opts.creemApiKey, ref);
-		if (pulled) return { ok: true, successUrl: pulled, via: 'creem_getCheckout' };
-		// Creem sometimes swallows the first Pay click while the card iframe settles.
-		if (!reclicked && Date.now() - payStarted > 15_000) {
+		if (pulled) {
+			await openClaimSuccess(page, pulled);
+			return {
+				ok: true,
+				successUrl: isClaimSuccessUrl(page.url()) ? page.url() : pulled,
+				via: 'creem_getCheckout',
+			};
+		}
+
+		if (!refillTried && (await hasInvalidCard(page))) {
+			refillTried = true;
+			await fillCardFields(page, buyerName);
+			if (await payBtn.isVisible().catch(() => false)) {
+				await payBtn.click().catch(() => undefined);
+			}
+		} else if (!reclicked && Date.now() - payStarted > 15_000) {
 			const stillCheckout = /creem|checkout/i.test(page.url());
 			if (stillCheckout && (await payBtn.isVisible().catch(() => false))) {
 				await payBtn.click().catch(() => undefined);
@@ -215,6 +360,13 @@ export async function payOnCreemCheckout(
 
 	const text = await visibleText(page);
 	const blocked = detectBlocker(page.url(), text);
+	if (await hasInvalidCard(page)) {
+		return {
+			ok: false,
+			blocked: `Invalid card number after Pay at ${redactUrl(page.url())}: ${redactPageText(text)}`,
+			url: page.url(),
+		};
+	}
 	return {
 		ok: false,
 		blocked: blocked ?? `Timed out after Pay at ${redactUrl(page.url())}: ${redactPageText(text)}`,

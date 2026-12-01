@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "projectId": "p_9a10aea0f9d39bccabdcdea71c2bfe7a",
+  "projectId": "p_e6df1aae7b9e9dc3014e4dd501565b60",
   "scopes": [
     {
       "slug": "docs",
@@ -17,32 +17,32 @@
   ],
   "resources": [
     {
-      "resourceId": "res_9F8PNN99MZY9AP0PT80A",
+      "resourceId": "res_HRA8YEP1BE0HP80MDPYS",
       "scope": "members",
       "sourcePath": "members.md",
-      "url": "https://share.fsky.top/s/PGROvr/members.html",
+      "url": "https://abc.yimi.pro/members.html",
       "title": "Members",
-      "keyId": "k_IOUwD42m9HDq0A",
+      "keyId": "k_mXoezF1PQ08hww",
       "epoch": 1
     },
     {
-      "resourceId": "res_RFZYFRPPHM6A5462QTBA",
+      "resourceId": "res_23WC04QQTAMQXAS8A0B2",
       "scope": "docs",
       "sourcePath": "docs.md",
-      "url": "https://share.fsky.top/s/PGROvr/docs.html",
+      "url": "https://abc.yimi.pro/docs.html",
       "title": "Docs",
-      "keyId": "k_1JALttHidZh2wA",
+      "keyId": "k_iYkgUOAMj6A",
       "epoch": 1
     }
   ],
   "keys": [
     {
-      "keyId": "k_IOUwD42m9HDq0A",
-      "cek": "0zZlPY5JbYsYDCb+J7gzW6a2ozIgQ3A18ve7Mst8978="
+      "keyId": "k_mXoezF1PQ08hww",
+      "cek": "sZlbE1z939MoRLnlEmeSYcS3OBeB0JuTh0Pa0WWlFJg="
     },
     {
-      "keyId": "k_1JALttHidZh2wA",
-      "cek": "O2wXV+aJxBLJ9YnVbsvw2Tv5hwMqcA9lAfPQzJJWAsY="
+      "keyId": "k_iYkgUOAMj6A",
+      "cek": "YHpFs+akFrbbhLHqSj4Utxqwhw6XcgqO0bq7yKOnszw="
     }
   ]
 }

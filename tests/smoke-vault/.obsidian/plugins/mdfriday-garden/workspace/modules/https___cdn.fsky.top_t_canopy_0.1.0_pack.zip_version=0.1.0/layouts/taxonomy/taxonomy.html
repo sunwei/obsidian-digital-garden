@@ -1,0 +1,6 @@
+{{ define "header" }}{{/* intentionally empty — Canopy 3-column layout rendered in define "main" */}}{{ end }}
+{{ define "footer" }}{{/* intentionally empty — Canopy footer is inside #canopy-body */}}{{ end }}
+{{ define "main" }}
+{{- $shell := partial "canopy/page-shell-taxonomy.html" . -}}
+{{- partial "encrypt-content.html" (dict "Page" . "HTML" $shell) -}}
+{{ end }}

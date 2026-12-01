@@ -1855,18 +1855,22 @@ export default class FridayPlugin extends Plugin {
 		}
 	}
 
-	/** Open this plugin's settings tab (private `app.setting` API — no public equivalent). */
-	openSettingsTab(): void {
+	/**
+	 * Open this plugin's settings tab (private `app.setting` API — no public equivalent).
+	 * Optional section scrolls to Domains or Payments (account-level inventory).
+	 */
+	openSettingsTab(opts?: { section?: 'domains' | 'payments' }): void {
 		const setting = (this.app as unknown as {
 			setting?: { open: () => void; openTabById: (id: string) => void };
 		}).setting;
 		if (!setting) return;
 		setting.open();
 		setting.openTabById(this.manifest.id);
+		const section = opts?.section ?? 'domains';
+		const selector =
+			section === 'payments' ? '.mdfriday-payments-group' : '.mdfriday-domains-group';
 		window.setTimeout(() => {
-			document
-				.querySelector('.mdfriday-domains-group')
-				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		}, 150);
 	}
 

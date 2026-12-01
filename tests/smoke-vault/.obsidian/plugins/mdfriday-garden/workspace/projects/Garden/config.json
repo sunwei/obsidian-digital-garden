@@ -1,5 +1,5 @@
 {
-  "baseURL": "/s/PGROvr/",
+  "baseURL": "/",
   "title": "Garden",
   "contentDir": "content",
   "publishDir": "public",
@@ -11,7 +11,7 @@
   "module": {
     "imports": [
       {
-        "path": "https://cdn.fsky.top/t/quartz/2.0.18/pack.zip?version=2.0.18"
+        "path": "https://cdn.fsky.top/t/canopy/0.1.0/pack.zip?version=0.1.0"
       }
     ]
   },
@@ -22,7 +22,10 @@
     "password": "",
     "logo": "",
     "favicon": "",
-    "navLinks": []
+    "navLinks": [],
+    "access": {
+      "enabled": true
+    }
   },
   "publish": {
     "method": "cloudflare"
@@ -33,9 +36,21 @@
       "weight": 1
     }
   },
-  "canonicalHost": "https://share.fsky.top",
   "commerce": {
-    "enable": false
+    "enable": true
   },
-  "services": {}
+  "canonicalHost": "https://abc.yimi.pro",
+  "services": {
+    "mdfriday": {
+      "project": "p_e6df1aae7b9e9dc3014e4dd501565b60",
+      "endpoint": "https://api.fsky.top"
+    }
+  },
+  "domainSelection": {
+    "domainIds": [
+      "dom_8637434d2ebed98397a4fa00cd4807fa"
+    ],
+    "primaryDomainId": "dom_8637434d2ebed98397a4fa00cd4807fa",
+    "allowMoveFrom": []
+  }
 }

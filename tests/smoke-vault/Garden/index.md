@@ -1,10 +1,8 @@
 ---
-title: Access garden
+title: Commerce UI garden
 ---
-# Access garden
+# Commerce UI garden
 
-Public homepage (G3 multi-scope).
+Public home. See [[docs]].
 
-See [[docs]] and [[members]].
-
-MDF_GARDEN_UI_HOME_garden-e2e-mwuhscio-vjt1uj
+MDF_UI04_HOME_garden-e2e-mx2ok3j1-xmldmj

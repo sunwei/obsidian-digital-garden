@@ -627,9 +627,11 @@ export interface SalesPanelLinkResult {
 	enabled: boolean;
 	text: string;
 	line: string;
+	/** Advanced ▸ Selling capability toggle is on. */
+	sellingOn?: boolean;
 }
 
-/** Advanced ▸ Selling block: status line + Manage in Dashboard control. */
+/** Advanced ▸ Selling block: setup + Dashboard control (orders). */
 export async function assertSalesSectionInPanel(page: Page): Promise<SalesPanelLinkResult> {
 	await expandAdvancedOptions(page);
 	await page.waitForSelector('.mdf-sales-settings', { timeout: 15_000 });
@@ -638,14 +640,18 @@ export async function assertSalesSectionInPanel(page: Page): Promise<SalesPanelL
 		const btn = document.querySelector(
 			'[data-mdf-sales-dashboard]',
 		) as HTMLButtonElement | null;
-		const line = (document.querySelector('.mdf-sales-line')?.textContent || '').trim();
-		const guestHint = Array.from(block?.querySelectorAll('p.helper') || []).some((p) =>
-			/Not enabled|未启用|guest/i.test(p.textContent || ''),
-		);
+		const toggle = block?.querySelector('[role="switch"]') as HTMLElement | null;
+		const setup = (block?.querySelector('.mdf-sales-setup')?.textContent || '').trim();
+		const helpers = Array.from(block?.querySelectorAll('p.helper') || [])
+			.map((p) => (p.textContent || '').trim())
+			.filter(Boolean);
+		const line = setup || helpers[0] || '';
+		const guestHint = helpers.some((t) => /Not enabled|未启用|guest|Sign in|登录/i.test(t));
 		return {
 			hasBlock: !!block,
 			hasBtn: !!btn,
 			disabled: btn ? !!btn.disabled : true,
+			sellingOn: toggle?.getAttribute('aria-checked') === 'true' || toggle?.classList.contains('on'),
 			text: (btn?.textContent || '').trim().slice(0, 80),
 			line: line.slice(0, 120),
 			guestHint,
@@ -661,7 +667,34 @@ export async function assertSalesSectionInPanel(page: Page): Promise<SalesPanelL
 		enabled: !result.disabled,
 		text: result.text,
 		line: result.line || '(loading)',
+		sellingOn: !!result.sellingOn,
 	};
+}
+
+/**
+ * Turn on Advanced ▸ Selling so publish stamps commerce.enable + purchase shell.
+ * Idempotent if already on.
+ */
+export async function enableSellingInPanel(page: Page): Promise<void> {
+	await expandAdvancedOptions(page);
+	await page.waitForSelector('.mdf-sales-settings [role="switch"]', { timeout: 15_000 });
+	const state = await page.evaluate(() => {
+		const tog = document.querySelector(
+			'.mdf-sales-settings [role="switch"]',
+		) as HTMLElement | null;
+		if (!tog) return { ok: false as const, reason: 'no-toggle' };
+		const on =
+			tog.getAttribute('aria-checked') === 'true' || tog.classList.contains('on');
+		if (!on) tog.click();
+		return { ok: true as const, wasOn: on };
+	});
+	if (!state.ok) throw new Error(`Selling toggle missing: ${state.reason}`);
+	await page.waitForFunction(() => {
+		const tog = document.querySelector(
+			'.mdf-sales-settings [role="switch"]',
+		) as HTMLElement | null;
+		return !!tog && (tog.getAttribute('aria-checked') === 'true' || tog.classList.contains('on'));
+	}, { timeout: 10_000 });
 }
 
 /**

@@ -409,17 +409,18 @@ export class GardenPluginDriver {
 		}
 	}
 
-	async buildAndPublish(
+	/**
+	 * Register the local mint (`p_…`) on the control plane without publishing.
+	 * Mirrors plugin `ensureProjectRegistered` / Access+Sales setup before first publish.
+	 */
+	async ensureRemoteBinding(
 		site: PluginSite,
-		auth: { token: string; guest: boolean },
+		auth: { token: string },
 		opts: {
-			force?: boolean;
-			beforeBuild?: () => Promise<void>;
 			hostingMode?: 'share' | 'custom';
-			/** Override public base (custom domain). Defaults to share URL after bind. */
 			publicBaseUrl?: string;
 		} = {},
-	): Promise<PluginPublishResult> {
+	): Promise<{ projectId: string; siteId?: string; hostingMode: 'share' | 'custom' }> {
 		const hostingMode = opts.hostingMode ?? 'share';
 		const binding = await this.publish.ensureCloudflareBinding({
 			workspacePath: this.workspaceDir,
@@ -432,7 +433,38 @@ export class GardenPluginDriver {
 			kind: site.kind,
 			title: site.name,
 		});
-		if (!binding.success) throw new Error(`ensureCloudflareBinding: ${binding.error} ${binding.code ?? ''}`);
+		if (!binding.success) {
+			throw new Error(`ensureCloudflareBinding: ${binding.error} ${binding.code ?? ''}`);
+		}
+		if (!binding.cloudflareProjectId?.startsWith('p_')) {
+			throw new Error(`expected cloudflareProjectId p_…, got ${binding.cloudflareProjectId}`);
+		}
+		return {
+			projectId: binding.cloudflareProjectId,
+			...(binding.siteId ? { siteId: binding.siteId } : {}),
+			hostingMode,
+		};
+	}
+
+	async buildAndPublish(
+		site: PluginSite,
+		auth: { token: string; guest: boolean },
+		opts: {
+			force?: boolean;
+			beforeBuild?: () => Promise<void>;
+			hostingMode?: 'share' | 'custom';
+			/** Override public base (custom domain). Defaults to share URL after bind. */
+			publicBaseUrl?: string;
+		} = {},
+	): Promise<PluginPublishResult> {
+		const hostingMode = opts.hostingMode ?? 'share';
+		const binding = await this.ensureRemoteBinding(site, { token: auth.token }, {
+			hostingMode,
+			publicBaseUrl: opts.publicBaseUrl,
+		});
+		if (!opts.publicBaseUrl && !binding.siteId) {
+			throw new Error('ensureRemoteBinding returned no siteId for share publish');
+		}
 		const shareBaseURL = `${this.opts.publicBaseUrl.replace(/\/$/, '')}/s/${binding.siteId}/`;
 		const baseURL = opts.publicBaseUrl
 			? opts.publicBaseUrl.endsWith('/')
@@ -442,9 +474,9 @@ export class GardenPluginDriver {
 		const set = await this.projectConfig.set(this.workspaceDir, site.name, 'baseURL', baseURL);
 		if (!set.success) throw new Error(`set baseURL: ${set.error}`);
 
-		if (binding.cloudflareProjectId) {
+		if (binding.projectId) {
 			await this.stampCommerceParams(site.name, {
-				projectId: binding.cloudflareProjectId,
+				projectId: binding.projectId,
 				token: auth.token,
 				guest: auth.guest,
 				hostingMode,
@@ -465,7 +497,7 @@ export class GardenPluginDriver {
 		try {
 			let epochs: Record<string, number> = {};
 			if (typeof this.publish.getAccessState === 'function') {
-				const state = await this.publish.getAccessState(auth.token, binding.cloudflareProjectId);
+				const state = await this.publish.getAccessState(auth.token, binding.projectId);
 				for (const [slug, v] of Object.entries(state?.scopes ?? {})) {
 					epochs[slug] = (v as { epoch: number }).epoch;
 				}
@@ -473,7 +505,7 @@ export class GardenPluginDriver {
 			access = {
 				workspaceId: this.workspaceId || 'e2e-workspace',
 				projectId: site.name,
-				remoteProjectId: binding.cloudflareProjectId,
+				remoteProjectId: binding.projectId,
 				epochs,
 				apiBaseUrl: this.opts.apiBaseUrl,
 			};
@@ -515,8 +547,8 @@ export class GardenPluginDriver {
 		return {
 			url: result.data?.url ?? `${baseURL}index.html`,
 			baseURL,
-			siteId: binding.siteId,
-			projectId: binding.cloudflareProjectId,
+			siteId: binding.siteId ?? '',
+			projectId: binding.projectId,
 			filesUploaded: result.data?.filesUploaded ?? 0,
 			buildMs,
 			publishMs: Date.now() - p0,

@@ -1,0 +1,7 @@
+{{- /* Publish site name — text only (no logo chip). */ -}}
+{{- $title := .Site.Title -}}
+<p class="page-title">
+    <a href="{{ .Site.Home.RelPermalink }}" aria-label="{{ $title }} home">
+        <span class="page-title-name">{{ $title }}</span>
+    </a>
+</p>

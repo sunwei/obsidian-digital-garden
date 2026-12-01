@@ -16,10 +16,11 @@ function read(rel: string): string {
 }
 
 describe('Access panel contract', () => {
-	it('AccessSection.svelte is the Advanced capability card (toggle + stats)', () => {
+	it('AccessSection.svelte is the Advanced capability card (toggle + scopes + stats)', () => {
 		assert.equal(existsSync(join(root, 'src/svelte/AccessSection.svelte')), true);
 		const section = read('src/svelte/AccessSection.svelte');
 		assert.match(section, /getAccessKeyStatus/);
+		assert.match(section, /listScopes|CreateScopeModal/);
 		assert.match(section, /dashboardAccessUrl|access_view_dashboard/);
 		assert.match(section, /pendingPublish|access_pending_publish/);
 		assert.doesNotMatch(section, /mdf-access-prot/);
@@ -38,10 +39,13 @@ describe('Access panel contract', () => {
 		assert.doesNotMatch(panel, /sitePassword/);
 	});
 
-	it('access-service resolves remote id via RemoteProjectContext', () => {
+	it('access-service resolves remote id and can register + create scopes', () => {
 		const svc = read('src/access/access-service.ts');
 		assert.match(svc, /resolveRemoteProjectId/);
+		assert.match(svc, /ensureProjectRegistered/);
+		assert.match(svc, /createScope/);
 		assert.match(svc, /dashboard\/access\//);
+		assert.equal(existsSync(join(root, 'src/access/create-scope-modal.ts')), true);
 	});
 
 	it('legacy encrypt.ts is removed from AS preview path', () => {
@@ -50,12 +54,13 @@ describe('Access panel contract', () => {
 		assert.equal(existsSync(join(root, 'src/obsidian-local-preview/encrypt.ts')), false);
 	});
 
-	it('i18n keeps manage-keys / pending-publish copy and drops sidebar editor strings', () => {
+	it('i18n keeps manage-keys / pending-publish / scope-create copy and drops sidebar editor strings', () => {
 		const en = read('src/i18n/locales/en.ts');
 		assert.match(en, /access_title:/);
 		assert.match(en, /access_manage_keys:/);
 		assert.match(en, /access_page_hint:/);
 		assert.match(en, /access_pending_publish:/);
+		assert.match(en, /access_scope_create_title:/);
 		assert.doesNotMatch(en, /access_protected:/);
 		assert.doesNotMatch(en, /access_scope_inherit:/);
 		assert.doesNotMatch(en, /access_teaser_placeholder:/);

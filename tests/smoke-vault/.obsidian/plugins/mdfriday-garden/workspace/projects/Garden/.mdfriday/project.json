@@ -1,16 +1,34 @@
 {
-  "id": "garden-mwuht36e",
+  "id": "garden-mx3050vh",
   "name": "Garden",
   "type": "site",
-  "createdAt": 1795512540763,
-  "updatedAt": 1795512552716,
+  "createdAt": 1796027060144,
+  "updatedAt": 1796089860042,
   "workspaceId": "workspace-1794010692366-bfb665aeb",
   "buildHistory": [
     {
-      "timestamp": 1795512546311,
+      "timestamp": 1796089854042,
       "type": "build",
       "success": true,
-      "duration": 603
+      "duration": 333
+    },
+    {
+      "timestamp": 1796089778821,
+      "type": "build",
+      "success": true,
+      "duration": 4024
+    },
+    {
+      "timestamp": 1796041030892,
+      "type": "build",
+      "success": true,
+      "duration": 435
+    },
+    {
+      "timestamp": 1796028899909,
+      "type": "build",
+      "success": true,
+      "duration": 582
     }
   ],
   "contentLinks": [
@@ -20,19 +38,11 @@
       "weight": 0
     }
   ],
-  "baseURLStructure": {
-    "baseURL": "/s/PGROvr/",
-    "createdAt": 1795512546918,
-    "pathParts": [
-      "s",
-      "PGROvr"
-    ]
-  },
   "cloudflare": {
-    "cloudflareProjectId": "p_9a10aea0f9d39bccabdcdea71c2bfe7a",
-    "hostingMode": "share",
-    "boundAt": 1795512545624,
-    "siteId": "PGROvr",
-    "publicBaseUrl": "https://share.fsky.top"
+    "cloudflareProjectId": "p_e6df1aae7b9e9dc3014e4dd501565b60",
+    "hostingMode": "custom",
+    "boundAt": 1796027071570,
+    "siteId": "KfLRbJ",
+    "publicBaseUrl": "https://abc.yimi.pro/"
   }
 }

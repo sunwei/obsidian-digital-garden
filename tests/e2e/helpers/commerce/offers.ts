@@ -12,12 +12,23 @@ export type OfferPrice = {
 	listings?: { syncStatus: string; lastError: string | null; providerProductRef?: string | null }[];
 };
 
+export type OfferIssue = { reason: string; scope?: string; offerId?: string; message?: string };
+
 export type OfferBody = {
 	id: string;
 	name: string;
 	status: string;
 	sellable?: boolean;
+	issues?: OfferIssue[];
 	prices: OfferPrice[];
+};
+
+export type ScopeBody = {
+	slug: string;
+	name?: string;
+	pageCount?: number;
+	epoch?: number;
+	reused?: boolean;
 };
 
 export type ConnectionBody = {
@@ -72,6 +83,69 @@ export async function putCommerceSettings(
 	});
 }
 
+/** POST /scopes — catalog create (idempotent). Mirrors plugin Access ▸ New scope. */
+export async function createProjectScope(
+	api: CommerceApi,
+	token: string,
+	projectId: string,
+	opts: { slug: string; name?: string },
+): Promise<ScopeBody> {
+	const res = await api<ScopeBody>('POST', `/v1/projects/${projectId}/scopes`, {
+		token,
+		body: { slug: opts.slug, name: opts.name ?? opts.slug },
+		ok: [200, 201],
+	});
+	return res.body;
+}
+
+/**
+ * Plugin Selling setup via the same APIs (contact → Creem → offer → sync).
+ * Does not require a prior publish when scopes already exist in the catalog.
+ */
+export async function setupCommerceLikePlugin(
+	api: CommerceApi,
+	token: string,
+	projectId: string,
+	opts: {
+		contactEmail: string;
+		senderName: string;
+		creemApiKey: string;
+		offerName: string;
+		offerSummary?: string;
+		scopeSlug: string;
+		amountMinor?: number;
+	},
+): Promise<{ connection: ConnectionBody; offer: OfferBody }> {
+	await putCommerceSettings(api, token, projectId, {
+		contactEmail: opts.contactEmail,
+		senderName: opts.senderName,
+	});
+	const connection = await ensureCreemTestConnection(api, token, opts.creemApiKey);
+	const created = await api<OfferBody>('POST', `/v1/projects/${projectId}/offers`, {
+		token,
+		body: {
+			name: opts.offerName,
+			summary: opts.offerSummary ?? opts.offerName,
+			grants: [{ scope: opts.scopeSlug }],
+			prices: [
+				{
+					billing: 'one_time',
+					amount: { amountMinor: opts.amountMinor ?? 200, currency: 'USD' },
+				},
+			],
+		},
+		ok: [201],
+	});
+	const offer = await syncOffer(api, token, projectId, created.body.id);
+	return { connection, offer };
+}
+
+export function offerHasIssue(offer: OfferBody, reason: string, scope?: string): boolean {
+	return (offer.issues ?? []).some(
+		(i) => i.reason === reason && (scope == null || i.scope === scope),
+	);
+}
+
 export async function ensureCreemTestConnection(
 	api: CommerceApi,
 	token: string,
@@ -101,14 +175,15 @@ export async function createSyncedDocsOffer(
 	api: CommerceApi,
 	token: string,
 	projectId: string,
-	opts: { name: string; summary?: string; amountMinor?: number },
+	opts: { name: string; summary?: string; amountMinor?: number; scopeSlug?: string },
 ): Promise<OfferBody> {
+	const scopeSlug = opts.scopeSlug ?? 'docs';
 	const created = await api<OfferBody>('POST', `/v1/projects/${projectId}/offers`, {
 		token,
 		body: {
 			name: opts.name,
 			summary: opts.summary ?? opts.name,
-			grants: [{ scope: 'docs' }],
+			grants: [{ scope: scopeSlug }],
 			prices: [
 				{
 					billing: 'one_time',
@@ -119,4 +194,16 @@ export async function createSyncedDocsOffer(
 		ok: [201],
 	});
 	return syncOffer(api, token, projectId, created.body.id);
+}
+
+export async function getOffer(
+	api: CommerceApi,
+	token: string,
+	projectId: string,
+	offerId: string,
+): Promise<OfferBody> {
+	const res = await api<OfferBody>('GET', `/v1/projects/${projectId}/offers/${offerId}`, {
+		token,
+	});
+	return res.body;
 }

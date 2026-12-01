@@ -1,0 +1,31 @@
+{{- /* Canopy single page shell — only .center scrolls (Publish). */ -}}
+<div class="canopy-shell">
+    <div id="canopy-body">
+        <aside class="sidebar left">
+            {{- partial "canopy/sidebar-left.html" . -}}
+        </aside>
+        <div class="center">
+            <div class="page-header">
+                <div class="popover-hint">
+                    {{- partial "canopy/breadcrumbs.html" . -}}
+                </div>
+            </div>
+            <article class="popover-hint">
+                <header class="article-header">
+                    {{- partial "canopy/article-title.html" . -}}
+                    {{- partial "canopy/content-meta.html" . -}}
+                    {{- partial "canopy/tag-list.html" . -}}
+                </header>
+                <div class="article-content">
+                    {{- .WikilinkContent -}}
+					{{- partial "commerce-page-body.html" . -}}
+                </div>
+                {{- partial "subscribe.html" (dict "Page" . "variant" "full" "placement" "article") -}}
+            </article>
+            {{- partial "canopy/footer-content.html" . -}}
+        </div>
+        <aside class="sidebar right">
+            {{- partial "canopy/sidebar-right.html" . -}}
+        </aside>
+    </div>
+</div>

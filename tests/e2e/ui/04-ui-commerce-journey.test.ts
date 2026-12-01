@@ -21,15 +21,11 @@ import { after, before, describe, it } from 'node:test';
 import { chromium, type Browser } from 'playwright';
 import { loadGardenE2eEnv } from '../env.ts';
 import { createCommerceApi } from '../helpers/commerce/api.ts';
+import { cleanupCommerceAuthor } from '../helpers/commerce/cleanup-commerce.ts';
+import { commercePrereqs, loadCreemTestApiKey } from '../helpers/commerce/creem.ts';
 import {
-	cleanupCreemWebhooks,
-	commercePrereqs,
-	loadCreemTestApiKey,
-} from '../helpers/commerce/creem.ts';
-import {
-	createSyncedDocsOffer,
-	ensureCreemTestConnection,
-	putCommerceSettings,
+	createProjectScope,
+	setupCommerceLikePlugin,
 	syncOffer,
 	type ConnectionBody,
 	type OfferBody,
@@ -37,7 +33,6 @@ import {
 import { readerPurchaseAndUnlock } from '../helpers/commerce/reader.ts';
 import { normalizeAccessKey } from '../helpers/commerce/sanitize.ts';
 import {
-	cleanupStagingCreator,
 	createStagingCreator,
 	stagingCreatorPrereqs,
 	type StagingCreator,
@@ -56,7 +51,7 @@ import {
 	assertSalesSectionInPanel,
 	clickSalesManageCaptureUrl,
 	closeObsidianSession,
-	deleteStagingProject,
+	enableSellingInPanel,
 	launchObsidianForUiE2e,
 	obsidianAppPresent,
 	openGardenPublishPanel,
@@ -199,57 +194,51 @@ describe(
 			if (readerBrowser) await readerBrowser.close().catch(() => undefined);
 
 			const keep = process.env.E2E_KEEP_DATA === '1';
-			if (!keep && (projectId || publicUrl)) {
+			if (keep && publicUrl) console.log(`  E2E_KEEP_DATA=1 — site=${publicUrl}`);
+
+			let cleanupProjectId = projectId || undefined;
+			if (!keep && !cleanupProjectId && publicUrl) {
 				try {
-					const id =
-						projectId ||
+					cleanupProjectId =
 						(await resolveProjectIdForUrl({
 							apiBase: env.apiBase,
 							token: creator.mdfKey,
 							clientHeader: clientHeader(),
 							publicUrl,
-						}));
-					if (id) {
-						await deleteStagingProject({
-							apiBase: env.apiBase,
-							projectId: id,
-							token: creator.mdfKey,
-							clientHeader: clientHeader(),
-						});
-						console.log(`  cleaned project ${id}`);
-					}
-				} catch (err) {
-					console.warn('ui/04 project cleanup failed', err);
+						})) || undefined;
+				} catch {
+					/* ignore */
 				}
-			} else if (keep && publicUrl) {
-				console.log(`  E2E_KEEP_DATA=1 — site=${publicUrl}`);
-			}
-
-			try {
-				if (creemKey) await cleanupCreemWebhooks(creemKey, connection?.id ?? null);
-			} catch (err) {
-				console.warn('creem cleanup', err instanceof Error ? err.message : err);
 			}
 
 			await closeObsidianSession(session);
-			await cleanupStagingCreator(creator, {
-				projectId: keep ? undefined : projectId || undefined,
+			await cleanupCommerceAuthor({
+				api,
+				creator,
+				projectId: keep ? undefined : cleanupProjectId,
+				creemApiKey: creemKey,
+				connectionId: connection?.id ?? null,
 				clientHeader: clientHeader(),
 				keepData: keep,
 			});
 		});
 
-		it('1. [Obsidian] Advanced ▸ Selling visible for Personal', async () => {
+		it('1. [Obsidian] Advanced ▸ Selling on for Personal', async () => {
 			assert.ok(session);
 			await openGardenPublishPanel(session.page);
 			const salesPanel = await assertSalesSectionInPanel(session.page);
 			assert.ok(salesPanel.visible);
-			console.log(`  sales panel enabled=${salesPanel.enabled} line=${salesPanel.line}`);
+			await enableSellingInPanel(session.page);
+			const after = await assertSalesSectionInPanel(session.page);
+			assert.equal(after.sellingOn, true, 'Selling toggle must be on before publish');
+			console.log(`  sales sellingOn=${after.sellingOn} dashboardEnabled=${after.enabled} line=${after.line}`);
 			await sleep(1500);
 		});
 
 		it('2. [Obsidian] Publish Garden via Publish button', async () => {
 			assert.ok(session);
+			await openGardenPublishPanel(session.page);
+			await enableSellingInPanel(session.page);
 			const published = await publishGardenFolderViaUiWithAccess(session.page);
 			publicUrl = published.publicUrl;
 			assert.match(publicUrl, /^https:\/\/share\.fsky\.top\/s\/[^/]+\/$/);
@@ -268,6 +257,10 @@ describe(
 		it('3. [Obsidian] Selling ▸ Manage in Dashboard (capture Sales URL)', async () => {
 			assert.ok(session && projectId);
 			await openGardenPublishPanel(session.page);
+			await enableSellingInPanel(session.page);
+			await session.page.waitForSelector('[data-mdf-sales-dashboard]:not([disabled])', {
+				timeout: 45_000,
+			});
 			const salesPanel = await assertSalesSectionInPanel(session.page);
 			assert.equal(salesPanel.enabled, true, 'Manage in Dashboard should enable after publish');
 
@@ -293,6 +286,9 @@ describe(
 				headless: chromiumHeadless,
 			});
 
+			// Ensure catalog scope exists (ingest usually creates it on publish; explicit is safer).
+			await createProjectScope(api, creator.token, projectId, { slug: 'docs', name: 'Docs' });
+
 			try {
 				await configureSalesViaDashboardUi(sales, {
 					contactEmail,
@@ -305,15 +301,9 @@ describe(
 				console.log('  Sales configured via Dashboard UI');
 			} catch (uiErr) {
 				console.warn(
-					'  Dashboard UI failed; API fallback:',
+					'  Dashboard UI failed; API fallback if offer missing:',
 					uiErr instanceof Error ? uiErr.message.slice(0, 200) : uiErr,
 				);
-				await putCommerceSettings(api, creator.token, projectId, {
-					contactEmail,
-					senderName: `UI04 ${env.runId}`,
-				});
-				connection = await ensureCreemTestConnection(api, creator.token, creemKey);
-				offer = await createSyncedDocsOffer(api, creator.token, projectId, { name: offerName });
 			}
 
 			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/commerce/connections', {
@@ -322,7 +312,6 @@ describe(
 			connection = listed.body.connections.find(
 				(c) => c.provider === 'creem' && c.mode === 'test' && c.status === 'active',
 			);
-			assert.ok(connection);
 
 			const offersRes = await api<{ offers?: OfferBody[] } | OfferBody[]>(
 				'GET',
@@ -332,7 +321,20 @@ describe(
 			const offerList = Array.isArray(offersRes.body)
 				? offersRes.body
 				: offersRes.body.offers ?? [];
-			const created = offerList.find((o) => o.name === offerName && o.status !== 'archived');
+			let created = offerList.find((o) => o.name === offerName && o.status !== 'archived');
+			if (!created || !connection) {
+				const setup = await setupCommerceLikePlugin(api, creator.token, projectId, {
+					contactEmail,
+					senderName: `UI04 ${env.runId}`,
+					creemApiKey: creemKey,
+					offerName,
+					offerSummary: 'UI04 full journey docs access',
+					scopeSlug: 'docs',
+				});
+				connection = setup.connection;
+				created = setup.offer;
+			}
+			assert.ok(connection);
 			assert.ok(created);
 			offer = await syncOffer(api, creator.token, projectId, created!.id);
 			console.log(`  offer=${offer.id} synced`);

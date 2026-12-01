@@ -23,11 +23,8 @@ import { after, before, describe, it } from 'node:test';
 import { chromium, type Browser } from 'playwright';
 import { loadGardenE2eEnv } from '../env.ts';
 import { createCommerceApi } from '../helpers/commerce/api.ts';
-import {
-	cleanupCreemWebhooks,
-	commercePrereqs,
-	loadCreemTestApiKey,
-} from '../helpers/commerce/creem.ts';
+import { cleanupCommerceAuthor } from '../helpers/commerce/cleanup-commerce.ts';
+import { commercePrereqs, loadCreemTestApiKey } from '../helpers/commerce/creem.ts';
 import {
 	cleanupBoundDomain,
 	domainPrereqs,
@@ -47,7 +44,6 @@ import {
 import { readerPurchaseAndUnlock } from '../helpers/commerce/reader.ts';
 import { normalizeAccessKey } from '../helpers/commerce/sanitize.ts';
 import {
-	cleanupStagingCreator,
 	createStagingCreator,
 	stagingCreatorPrereqs,
 	type StagingCreator,
@@ -69,9 +65,9 @@ import {
 	REPO_ROOT,
 	SMOKE_VAULT,
 	assertSalesSectionInPanel,
+	enableSellingInPanel,
 	clickSalesManageCaptureUrl,
 	closeObsidianSession,
-	deleteStagingProject,
 	launchObsidianForUiE2e,
 	obsidianAppPresent,
 	openGardenPublishPanel,
@@ -223,41 +219,30 @@ describe(
 				console.warn('domain cleanup', err instanceof Error ? err.message : err);
 			}
 
-			if (!keep && (projectId || publicUrl || shareUrl)) {
+			if (keep && publicUrl) console.log(`  E2E_KEEP_DATA=1 — site=${publicUrl}`);
+
+			let cleanupProjectId = projectId || undefined;
+			if (!keep && !cleanupProjectId && (shareUrl || publicUrl)) {
 				try {
-					const id =
-						projectId ||
+					cleanupProjectId =
 						(await resolveProjectIdForUrl({
 							apiBase: env.apiBase,
 							token: creator.mdfKey,
 							clientHeader: clientHeader(),
 							publicUrl: shareUrl || publicUrl,
-						}));
-					if (id) {
-						await deleteStagingProject({
-							apiBase: env.apiBase,
-							projectId: id,
-							token: creator.mdfKey,
-							clientHeader: clientHeader(),
-						});
-						console.log(`  cleaned project ${id}`);
-					}
-				} catch (err) {
-					console.warn('ui/05 project cleanup failed', err);
+						})) || undefined;
+				} catch {
+					/* ignore */
 				}
-			} else if (keep && publicUrl) {
-				console.log(`  E2E_KEEP_DATA=1 — site=${publicUrl}`);
-			}
-
-			try {
-				if (creemKey) await cleanupCreemWebhooks(creemKey, connection?.id ?? null);
-			} catch (err) {
-				console.warn('creem cleanup', err instanceof Error ? err.message : err);
 			}
 
 			await closeObsidianSession(session);
-			await cleanupStagingCreator(creator, {
-				projectId: keep ? undefined : projectId || undefined,
+			await cleanupCommerceAuthor({
+				api,
+				creator,
+				projectId: keep ? undefined : cleanupProjectId,
+				creemApiKey: creemKey,
+				connectionId: connection?.id ?? null,
 				clientHeader: clientHeader(),
 				keepData: keep,
 			});
@@ -267,6 +252,7 @@ describe(
 			assert.ok(session);
 			await openGardenPublishPanel(session.page);
 			await assertSalesSectionInPanel(session.page);
+			await enableSellingInPanel(session.page);
 
 			const published = await publishGardenFolderViaUiWithAccess(session.page);
 			shareUrl = published.publicUrl;
@@ -352,6 +338,10 @@ describe(
 		it('4. [Obsidian] Selling ▸ Manage → [Chromium] Sales Creem + offer', async () => {
 			assert.ok(session && projectId);
 			await openGardenPublishPanel(session.page);
+			await enableSellingInPanel(session.page);
+			await session.page.waitForSelector('[data-mdf-sales-dashboard]:not([disabled])', {
+				timeout: 45_000,
+			});
 			const salesPanel = await assertSalesSectionInPanel(session.page);
 			assert.equal(salesPanel.enabled, true);
 			const salesUrl = await clickSalesManageCaptureUrl(session.page);

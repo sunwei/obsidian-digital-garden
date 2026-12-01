@@ -3,9 +3,11 @@
  *
  * Spec: arch/commerce/12-e2e-author-reader-journey.md
  *
- * Personal login (JWT inject) → scoped publish → (optional custom domain) →
- * Dashboard Sales (contact + Creem test + offer) → publish again →
- * reader buys on the live site → Key unlocks encrypted docs.
+ * Personal login → register project → catalog scopes → plugin-equivalent Sales
+ * setup (contact + Creem + offer) → publish → reader buys → Key unlocks docs.
+ * Optional: custom domain path; Dashboard Sales UI soft-check after API setup.
+ *
+ * Setup-before-publish closed loop (no Dashboard): see `08-commerce-setup-before-publish`.
  *
  * Opt-in (not part of default test:e2e:staging):
  *   E2E_COMMERCE=1 MDF_E2E_ENV=staging npm run test:e2e:commerce:staging
@@ -33,11 +35,13 @@ import {
 	type PluginSite,
 } from './garden-plugin-driver.ts';
 import { createCommerceApi } from './helpers/commerce/api.ts';
-import { cleanupCreemWebhooks, commercePrereqs, loadCreemTestApiKey } from './helpers/commerce/creem.ts';
+import { cleanupCommerceAuthor } from './helpers/commerce/cleanup-commerce.ts';
+import { commercePrereqs, loadCreemTestApiKey } from './helpers/commerce/creem.ts';
 import {
-	createSyncedDocsOffer,
-	ensureCreemTestConnection,
-	putCommerceSettings,
+	createProjectScope,
+	getOffer,
+	offerHasIssue,
+	setupCommerceLikePlugin,
 	syncOffer,
 	type ConnectionBody,
 	type OfferBody,
@@ -53,14 +57,12 @@ import {
 	type DomainE2eConfig,
 } from './helpers/commerce/domain.ts';
 import {
-	cleanupStagingCreator,
 	createStagingCreator,
 	stagingCreatorPrereqs,
 	type StagingCreator,
 } from './staging-creator.ts';
 import {
 	closeSalesDashboard,
-	configureSalesViaDashboardUi,
 	openDashboardSales,
 	type SalesDashboardSession,
 } from './ui/sales-dashboard-harness.ts';
@@ -184,21 +186,19 @@ describe(
 				console.warn('domain cleanup', err instanceof Error ? err.message : err);
 			}
 
-			try {
-				if (creemKey) await cleanupCreemWebhooks(creemKey, connection?.id ?? null);
-			} catch (err) {
-				console.warn('creem webhook cleanup', err instanceof Error ? err.message : err);
-			}
-
-			await cleanupStagingCreator(creator, {
+			await cleanupCommerceAuthor({
+				api,
+				creator,
 				projectId: keep ? undefined : projectId || undefined,
+				creemApiKey: creemKey,
+				connectionId: connection?.id ?? null,
 				clientHeader: driver?.clientHeader,
 				keepData: keep,
 			});
 			driver?.dispose();
 		});
 
-		it('1. Personal: publish public home + docs/members scopes (share)', async () => {
+		it('1. Personal: register project + catalog scopes (before publish)', async () => {
 			const catalog = await fetchThemeCatalog(env.apiBase, creator.mdfKey);
 			const theme = pickE2eTheme(catalog);
 			assert.ok(theme.packUrl, `theme ${theme.slug} entitled for personal creator`);
@@ -237,9 +237,72 @@ ${membersCanary}
 			});
 
 			site = await driver.createFolderProject('g6-commerce', 'Garden', theme);
-			const projectPath = driver.projectPath(site.name);
-			assert.equal(existsSync(projectPath), true);
+			assert.equal(existsSync(driver.projectPath(site.name)), true);
 
+			const bound = await driver.ensureRemoteBinding(site, { token: creator.mdfKey });
+			projectId = bound.projectId;
+			assert.ok(projectId.startsWith('p_'), projectId);
+
+			await createProjectScope(api, creator.token, projectId, { slug: 'docs', name: 'Docs' });
+			await createProjectScope(api, creator.token, projectId, {
+				slug: 'members',
+				name: 'Members',
+			});
+			const scopes = await api<{ scopes: Array<{ slug: string; pageCount: number }> }>(
+				'GET',
+				`/v1/projects/${projectId}/scopes`,
+				{ token: creator.token },
+			);
+			assert.ok(scopes.body.scopes.some((s) => s.slug === 'docs' && s.pageCount === 0));
+			assert.ok(scopes.body.scopes.some((s) => s.slug === 'members' && s.pageCount === 0));
+			console.log(`  registered project=${projectId} catalog scopes=docs,members (0 pages)`);
+		});
+
+		it('2. Plugin-equivalent Sales setup (contact → Creem → offer) before publish', async () => {
+			assert.ok(projectId);
+			const setup = await setupCommerceLikePlugin(api, creator.token, projectId, {
+				contactEmail,
+				senderName: `G6 ${env.runId}`,
+				creemApiKey: creemKey,
+				offerName,
+				offerSummary: 'Garden G6 docs access (one-time)',
+				scopeSlug: 'docs',
+			});
+			connection = setup.connection;
+			offer = setup.offer;
+			assert.equal(offerHasIssue(offer, 'offer_not_ready', 'docs'), true);
+			assert.equal(offer.sellable === true, false);
+
+			// Soft: Dashboard UI can edit the same resources (optional; API already authoritative).
+			try {
+				sales = await openDashboardSales({
+					siteBaseUrl: creator.siteBaseUrl,
+					userJwt: creator.token,
+					userId: creator.userId,
+					email: creator.email,
+					projectId,
+					tab: 'overview',
+					headless: !headed,
+				});
+				salesViaUi = true;
+				console.log('  Dashboard Sales opened (setup already done via API)');
+			} catch (uiErr) {
+				console.warn(
+					'  Dashboard Sales open skipped:',
+					uiErr instanceof Error ? uiErr.message.slice(0, 160) : uiErr,
+				);
+			}
+
+			const oneTime = offer.prices.find((p) => p.billing === 'one_time');
+			assert.ok(oneTime, 'one-time price');
+			const synced = (oneTime!.listings ?? []).every((l) => l.syncStatus === 'synced');
+			assert.equal(synced, true, 'listing synced to Creem');
+			console.log(`  offer=${offer.id} connection=${connection.id} (not_ready until publish)`);
+		});
+
+		it('3. Publish (encrypt + stubs) → offer becomes sellable', async () => {
+			assert.ok(site && offer && projectId);
+			const projectPath = driver.projectPath(site.name);
 			published = await driver.buildAndPublish(
 				site,
 				{ token: creator.mdfKey, guest: false },
@@ -249,114 +312,31 @@ ${membersCanary}
 					},
 				},
 			);
-			projectId = published.projectId;
+			assert.equal(published.projectId, projectId);
 			publicBaseUrl = published.baseURL.endsWith('/') ? published.baseURL : `${published.baseURL}/`;
 			assert.ok(published.baseURL.includes('/s/'));
-			assert.ok(projectId.startsWith('p_'));
 
 			const home = await fetch(publicBaseUrl);
 			assert.equal(home.ok, true);
-			const homeHtml = await home.text();
-			assert.match(homeHtml, new RegExp(homeCanary));
+			assert.match(await home.text(), new RegExp(homeCanary));
 
 			const docsRes = await fetch(new URL('docs.html', publicBaseUrl).href);
 			assert.equal(docsRes.ok, true);
 			const docsHtml = await docsRes.text();
 			assert.equal(docsHtml.includes(docsCanary), false, 'docs canary must be encrypted');
 			parseAccessShell(docsHtml, env.apiBase);
+			assert.match(docsHtml, /mdf-access-card|mdf-encrypt-content/i);
 
 			for (const rel of ['purchase.html', 'pricing.html', 'privacy.html']) {
 				const r = await fetch(new URL(rel, publicBaseUrl).href);
-				assert.equal(r.ok, true, `${rel} missing after first publish`);
-			}
-			console.log(`  published share project=${projectId} base=${publicBaseUrl}`);
-		});
-
-		it('2. Dashboard Sales: contact email → Creem test → docs offer', async () => {
-			assert.ok(projectId);
-			sales = await openDashboardSales({
-				siteBaseUrl: creator.siteBaseUrl,
-				userJwt: creator.token,
-				userId: creator.userId,
-				email: creator.email,
-				projectId,
-				tab: 'overview',
-				headless: !headed,
-			});
-
-			try {
-				await configureSalesViaDashboardUi(sales, {
-					contactEmail,
-					senderName: `G6 ${env.runId}`,
-					creemApiKey: creemKey,
-					offerName,
-					offerSummary: 'Garden G6 docs access (one-time)',
-					scopeSlug: 'docs',
-				});
-				salesViaUi = true;
-				console.log('  sales configured via Dashboard UI');
-			} catch (uiErr) {
-				console.warn(
-					'  Dashboard Sales UI path failed; falling back to API helpers:',
-					uiErr instanceof Error ? uiErr.message.slice(0, 200) : uiErr,
-				);
-				await putCommerceSettings(api, creator.token, projectId, {
-					contactEmail,
-					senderName: `G6 ${env.runId}`,
-				});
-				connection = await ensureCreemTestConnection(api, creator.token, creemKey);
-				offer = await createSyncedDocsOffer(api, creator.token, projectId, { name: offerName });
+				assert.equal(r.ok, true, `${rel} missing after publish`);
 			}
 
-			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/commerce/connections', {
-				token: creator.token,
-			});
-			connection = listed.body.connections.find(
-				(c) => c.provider === 'creem' && c.mode === 'test' && c.status === 'active',
-			);
-			assert.ok(connection, 'Creem test connection active');
-
-			const offersRes = await api<{ offers?: OfferBody[] } | OfferBody[]>(
-				'GET',
-				`/v1/projects/${projectId}/offers`,
-				{ token: creator.token },
-			);
-			const offerList = Array.isArray(offersRes.body)
-				? offersRes.body
-				: offersRes.body.offers ?? [];
-			const created = offerList.find((o) => o.name === offerName && o.status !== 'archived');
-			assert.ok(created, 'offer created');
-			offer = await syncOffer(api, creator.token, projectId, created!.id);
-			const oneTime = offer.prices.find((p) => p.billing === 'one_time');
-			assert.ok(oneTime, 'one-time price');
-			const synced = (oneTime!.listings ?? []).every((l) => l.syncStatus === 'synced');
-			assert.equal(synced, true, 'listing synced to Creem');
-			console.log(`  offer=${offer.id} connection=${connection!.id}`);
-		});
-
-		it('3. Publish again (commerce shell / hosting ready; C19 products need no republish)', async () => {
-			assert.ok(site && published);
-			const projectPath = driver.projectPath(site.name);
-			published = await driver.buildAndPublish(
-				site,
-				{ token: creator.mdfKey, guest: false },
-				{
-					force: true,
-					beforeBuild: async () => {
-						await ensureCommerceStubPages({ projectPath, locale: 'en' });
-					},
-				},
-			);
-			publicBaseUrl = published.baseURL.endsWith('/') ? published.baseURL : `${published.baseURL}/`;
-			assert.equal(published.projectId, projectId);
-
-			const docsRes = await fetch(new URL('docs.html', publicBaseUrl).href);
-			assert.equal(docsRes.ok, true);
-			const docsHtml = await docsRes.text();
-			assert.equal(docsHtml.includes(docsCanary), false);
-			// Offers render at runtime — lock page should expose commerce slot after theme stamp
-			assert.match(docsHtml, /mdf-access-card|mdf-encrypt-content/i);
-			console.log(`  second publish ok base=${publicBaseUrl}`);
+			offer = await syncOffer(api, creator.token, projectId, offer.id);
+			offer = await getOffer(api, creator.token, projectId, offer.id);
+			assert.equal(offerHasIssue(offer, 'offer_not_ready', 'docs'), false);
+			assert.equal(offer.sellable, true);
+			console.log(`  published sellable offer=${offer.id} base=${publicBaseUrl}`);
 		});
 
 		it('4. Reader: buy on published site → Key → unlock docs canary', async () => {

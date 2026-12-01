@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://share.fsky.top/s/PGROvr/sitemap.xml
+Sitemap: https://abc.yimi.pro/sitemap.xml
 

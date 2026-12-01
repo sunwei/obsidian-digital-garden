@@ -100,7 +100,8 @@
 
 .setting-item.mdfriday-setting-with-list > .mdfriday-domains-list,
 .setting-item.mdfriday-setting-with-list > .mdfriday-dns-credentials-list,
-.setting-item.mdfriday-setting-with-list > .mdfriday-projects-list {
+.setting-item.mdfriday-setting-with-list > .mdfriday-projects-list,
+.setting-item.mdfriday-setting-with-list > .mdfriday-payments-list {
   flex: 1 1 100%;
   width: 100%;
   margin-top: 8px;
@@ -108,7 +109,8 @@
 
 .setting-item.mdfriday-setting-with-list .mdfriday-domains-list > .setting-item,
 .setting-item.mdfriday-setting-with-list .mdfriday-dns-credentials-list > .setting-item,
-.setting-item.mdfriday-setting-with-list .mdfriday-projects-list > .setting-item {
+.setting-item.mdfriday-setting-with-list .mdfriday-projects-list > .setting-item,
+.setting-item.mdfriday-setting-with-list .mdfriday-payments-list > .setting-item {
   border-top: 1px solid var(--background-modifier-border);
   padding-left: 0;
   padding-right: 0;

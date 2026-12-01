@@ -2,39 +2,51 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://share.fsky.top/s/PGROvr/notes/index.html</loc>
+    <loc>https://abc.yimi.pro/notes/index.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/notes/about.html</loc>
+    <loc>https://abc.yimi.pro/notes/about.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/index.html</loc>
+    <loc>https://abc.yimi.pro/index.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/docs.html</loc>
+    <loc>https://abc.yimi.pro/privacy.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/notes/hello.html</loc>
+    <loc>https://abc.yimi.pro/docs.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/members.html</loc>
+    <loc>https://abc.yimi.pro/notes/hello.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/secret.html</loc>
+    <loc>https://abc.yimi.pro/members.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/categories/index.html</loc>
+    <loc>https://abc.yimi.pro/pricing.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://share.fsky.top/s/PGROvr/tags/index.html</loc>
+    <loc>https://abc.yimi.pro/purchase.html</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url><url>
+    <loc>https://abc.yimi.pro/secret.html</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url><url>
+    <loc>https://abc.yimi.pro/categories/index.html</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url><url>
+    <loc>https://abc.yimi.pro/tags/index.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
