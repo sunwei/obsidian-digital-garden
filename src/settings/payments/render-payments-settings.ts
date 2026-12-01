@@ -124,7 +124,7 @@ function renderPaymentsRows(plugin: FridayPlugin, setting: Setting): () => void 
 		});
 		if (!ok) return;
 		const result = await disconnectPaymentConnection(plugin, conn.id);
-		if (!result.ok) {
+		if (result.ok === false) {
 			new Notice(t('payments_action_failed', { error: result.message }), 5000);
 			return;
 		}

@@ -101,7 +101,7 @@ export class CreateOfferModal extends Modal {
 	private paintScopes(): void {
 		if (!this.scopeEl) return;
 		this.scopeEl.empty();
-		this.scopeEl.createEl('div', {
+		this.scopeEl.createDiv({
 			text: this.t('ui.sales_offer_scopes'),
 			cls: 'setting-item-name',
 		});
@@ -165,7 +165,7 @@ export class CreateOfferModal extends Modal {
 					},
 				],
 			});
-			if (!result.ok) {
+			if (result.ok === false) {
 				new Notice(result.message);
 				return;
 			}

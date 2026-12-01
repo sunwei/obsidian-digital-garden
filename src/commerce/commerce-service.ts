@@ -131,21 +131,28 @@ export async function listPaymentConnections(
 		const r = await apiJson(plugin, auth.token, 'GET', '/v1/commerce/connections');
 		if (r.status !== 200 || !r.json) return null;
 		const raw = Array.isArray(r.json.connections) ? r.json.connections : [];
-		return raw
-			.filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
-			.map((c) => {
-				const mode = c.mode === 'live' || c.mode === 'test' ? c.mode : null;
-				const webhook = (c.webhook ?? {}) as Record<string, unknown>;
-				return {
-					id: String(c.id ?? ''),
-					provider: String(c.provider ?? ''),
-					mode,
-					status: String(c.status ?? ''),
-					credentialHint: typeof c.credentialHint === 'string' ? c.credentialHint : null,
-					webhookVerified: typeof webhook.verifiedAt === 'number',
-				};
-			})
-			.filter((c) => c.id);
+		const connections: PaymentConnectionSummary[] = [];
+		for (const item of raw) {
+			if (!item || typeof item !== 'object') continue;
+			const c = item as Record<string, unknown>;
+			const id = String(c.id ?? '');
+			if (!id) continue;
+			const mode: PaymentConnectionSummary['mode'] =
+				c.mode === 'live' || c.mode === 'test' ? c.mode : null;
+			const webhook =
+				c.webhook && typeof c.webhook === 'object'
+					? (c.webhook as Record<string, unknown>)
+					: {};
+			connections.push({
+				id,
+				provider: String(c.provider ?? ''),
+				mode,
+				status: String(c.status ?? ''),
+				credentialHint: typeof c.credentialHint === 'string' ? c.credentialHint : null,
+				webhookVerified: typeof webhook.verifiedAt === 'number',
+			});
+		}
+		return connections;
 	} catch {
 		return null;
 	}
@@ -224,12 +231,12 @@ async function loadCommerceSetupForProject(
 	const issues = issuesRaw
 		.map((i) => (i && typeof i === 'object' ? String((i as { reason?: string }).reason ?? '') : ''))
 		.filter(Boolean);
-	const offersList = Array.isArray(offersRes.json?.offers)
-		? (offersRes.json!.offers as unknown[])
+	const offersRaw = Array.isArray(offersRes.json?.offers)
+		? offersRes.json.offers
 		: Array.isArray(offersRes.json?.items)
-			? (offersRes.json!.items as unknown[])
+			? offersRes.json.items
 			: [];
-	const offers = offersList
+	const offers = offersRaw
 		.filter((o): o is Record<string, unknown> => !!o && typeof o === 'object')
 		.map((o) => ({
 			id: String(o.id ?? ''),

@@ -170,7 +170,7 @@ export class AddPaymentAccountModal extends Modal {
 				apiKey: this.apiKey,
 				webhookSecret: this.webhookSecret || null,
 			});
-			if (result.ok) {
+			if (result.ok === true) {
 				new Notice(t('sales_connected'), 3000);
 				this.onDone();
 				this.close();

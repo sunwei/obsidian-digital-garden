@@ -28,12 +28,12 @@ export class CreateScopeModal extends Modal {
 		});
 
 		new Setting(contentEl).setName(this.t('ui.access_scope_slug')).addText((text) => {
-			text.setPlaceholder('python').onChange((v) => {
+			text.onChange((v) => {
 				this.slug = v.trim().toLowerCase();
 			});
 		});
 		new Setting(contentEl).setName(this.t('ui.access_scope_name')).addText((text) => {
-			text.setPlaceholder('Python').onChange((v) => {
+			text.onChange((v) => {
 				this.name = v.trim();
 			});
 		});

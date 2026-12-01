@@ -64,7 +64,7 @@ export class ContactEmailModal extends Modal {
 				contactEmail: this.email,
 				...(this.sender ? { senderName: this.sender } : {}),
 			});
-			if (!result.ok) {
+			if (result.ok === false) {
 				new Notice(result.message);
 				return;
 			}
