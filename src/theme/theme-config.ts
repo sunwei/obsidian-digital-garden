@@ -66,10 +66,22 @@ export function entryToModuleImport(entry: CatalogEntry): { path: string } {
 	return { path: entry.packUrl };
 }
 
+/** Empty logo/favicon must not lock out theme defaults (race can write ""). */
+function isEmptyBrandString(value: unknown): boolean {
+	return typeof value === 'string' && value.trim() === '';
+}
+
+function hasMeaningfulParam(prev: Record<string, unknown>, key: string): boolean {
+	if (!(key in prev)) return false;
+	if ((key === 'logo' || key === 'favicon') && isEmptyBrandString(prev[key])) return false;
+	return true;
+}
+
 /**
  * Merge theme siteParams into existing config.params.
  * Capability keys always follow the theme. customParams fill only when the project
  * does not already have that key, so a user logo survives the next apply.
+ * Empty logo/favicon strings are treated as unset so a wiped config can recover.
  * navLinks are owned by Advanced settings: never seed from the theme; keep the
  * project's value (or [] for new projects).
  */
@@ -82,7 +94,8 @@ export function mergeThemeSiteParams(
 	const preserved: Record<string, unknown> = {};
 	for (const key of PRESERVED_PARAM_KEYS) {
 		if (key === 'mdfriday') continue;
-		if (key in prev) preserved[key] = prev[key];
+		if (!hasMeaningfulParam(prev, key)) continue;
+		preserved[key] = prev[key];
 	}
 
 	const prevMdfriday = (prev.mdfriday as Record<string, unknown> | undefined) ?? {};
@@ -97,7 +110,7 @@ export function mergeThemeSiteParams(
 	for (const [key, value] of Object.entries(siteParams)) {
 		// Advanced owns navLinks — do not overwrite with theme defaults.
 		if (key === 'navLinks') continue;
-		if (THEME_CAPABILITY_PARAM_KEYS.has(key) || !(key in prev)) {
+		if (THEME_CAPABILITY_PARAM_KEYS.has(key) || !hasMeaningfulParam(prev, key)) {
 			// Special handling for subscribe: generate preview project ID if not set
 			if (key === 'subscribe' && typeof value === 'object' && value !== null) {
 				const sub = { ...value } as Record<string, unknown>;

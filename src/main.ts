@@ -22,6 +22,7 @@ import {createObsidianHttpClient, createObsidianIdentityHttpClient} from './http
 import {ObsidianDnsTransport} from './dns/obsidian-dns-transport';
 import {createDnsCredentialBackends, type DnsCredentialIndexEntry} from './dns/dns-credential-backends';
 import {LicenseStateManager} from './services/licenseState';
+import {takePendingSiteApply} from './services/pending-site-apply';
 import {ProjectServiceManager} from './services/project';
 import {
 	deletePathConfigKey,
@@ -236,8 +237,14 @@ export default class FridayPlugin extends Plugin {
 	
 	// Site.svelte component reference (for new event-driven architecture)
 	siteComponent?: SiteComponentHandle
+
+	/**
+	 * If apply ran before Site.svelte onMount registered the handle, keep the
+	 * latest ProjectState and flush it from registerSiteComponent.
+	 */
+	private pendingSiteApply: { state: ProjectState; epoch?: number } | null = null
 	
-	// Project initialization flag (prevents auto-save during new project creation)
+	// Project initialization flag (prevents auto-save during project open/create)
 	isProjectInitializing: boolean = false
 
 	/** Pending Turnstile deep-link waiter (staging/prod guest challenge). */
@@ -703,13 +710,7 @@ export default class FridayPlugin extends Plugin {
 		if (epoch !== this.selectionEpoch) return;
 
 		if (existingByPath) {
-			this.site.clearAllContent(true);
-			await this.applyFoundryProjectToPanel(existingByPath, folder, file, epoch);
-			if (epoch !== this.selectionEpoch) return;
-			if (reveal) {
-				await this.activateView();
-			}
-			this.siteComponent?.notifyTargetsChanged?.();
+			await this.mountAndApplyFoundryProject(existingByPath, folder, file, epoch, reveal);
 			return;
 		}
 
@@ -746,15 +747,13 @@ export default class FridayPlugin extends Plugin {
 					const newProject = await this.getFoundryProject(uniqueName);
 					if (epoch !== this.selectionEpoch) return;
 					if (newProject) {
-						this.isProjectInitializing = true;
-						this.site.clearAllContent(true);
-						await this.applyFoundryProjectToPanel(newProject, folder, file, epoch);
-						this.isProjectInitializing = false;
+						await this.mountAndApplyFoundryProject(newProject, folder, file, epoch, reveal);
+						return;
 					}
 				}
 			} else {
-				this.site.clearAllContent(true);
-				await this.applyFoundryProjectToPanel(existingProject, folder, file, epoch);
+				await this.mountAndApplyFoundryProject(existingProject, folder, file, epoch, reveal);
+				return;
 			}
 		} else {
 			const created = await this.createFoundryProject(projectName, folder, file);
@@ -763,13 +762,10 @@ export default class FridayPlugin extends Plugin {
 				const newProject = await this.getFoundryProject(projectName);
 				if (epoch !== this.selectionEpoch) return;
 				if (newProject) {
-					this.isProjectInitializing = true;
-					this.site.clearAllContent(true);
-					await this.applyFoundryProjectToPanel(newProject, folder, file, epoch);
-					this.isProjectInitializing = false;
-				} else {
-					console.error('[Friday] Failed to retrieve newly created project');
+					await this.mountAndApplyFoundryProject(newProject, folder, file, epoch, reveal);
+					return;
 				}
+				console.error('[Friday] Failed to retrieve newly created project');
 			}
 		}
 
@@ -778,6 +774,57 @@ export default class FridayPlugin extends Plugin {
 			await this.activateView();
 		}
 		this.siteComponent?.notifyTargetsChanged?.();
+	}
+
+	/**
+	 * Ensure Site.svelte has registered, then apply Foundry config into the panel.
+	 * Order matters: activateView (mount) → wait for registerSiteComponent → initialize.
+	 */
+	private async mountAndApplyFoundryProject(
+		project: ObsidianProjectInfo,
+		folder: TFolder | null,
+		file: TFile | null,
+		epoch: number,
+		reveal: boolean,
+	): Promise<void> {
+		if (epoch !== this.selectionEpoch) return;
+
+		const ready = await this.ensureSiteReadyForApply(reveal);
+		if (epoch !== this.selectionEpoch) return;
+
+		this.isProjectInitializing = true;
+		try {
+			this.site.clearAllContent(true);
+			await this.applyFoundryProjectToPanel(project, folder, file, epoch, { siteReady: ready });
+		} finally {
+			this.isProjectInitializing = false;
+		}
+		if (epoch !== this.selectionEpoch) return;
+
+		if (reveal) {
+			await this.activateView();
+		}
+		this.siteComponent?.notifyTargetsChanged?.();
+	}
+
+	/** Open the Garden leaf when needed, then wait until Site.svelte registers. */
+	private async ensureSiteReadyForApply(reveal: boolean): Promise<boolean> {
+		if (this.siteComponent?.initialize) return true;
+		if (reveal || this.isViewOpen()) {
+			await this.activateView();
+			return this.waitForSiteComponent();
+		}
+		// Soft-follow with panel closed: brief wait only (do not force-open).
+		return this.waitForSiteComponent(250);
+	}
+
+	async waitForSiteComponent(timeoutMs = 2000): Promise<boolean> {
+		const start = Date.now();
+		while (!this.siteComponent?.initialize) {
+			if (Date.now() - start > timeoutMs) return false;
+			await new Promise((r) => window.setTimeout(r, 16));
+		}
+		return true;
 	}
 
 	/**
@@ -860,6 +907,16 @@ export default class FridayPlugin extends Plugin {
 	 */
 	registerSiteComponent(component: SiteComponentHandle) {
 		this.siteComponent = component;
+		const pending = takePendingSiteApply(this.pendingSiteApply, this.selectionEpoch);
+		this.pendingSiteApply = null;
+		if (!pending || !component.initialize) return;
+		void component.initialize(pending.state, pending.epoch);
+	}
+
+	/** Clear the handle when Site.svelte unmounts (avoid calling a destroyed instance). */
+	unregisterSiteComponent(component?: SiteComponentHandle) {
+		if (component && this.siteComponent !== component) return;
+		this.siteComponent = undefined;
 	}
 
 	/**
@@ -1299,6 +1356,7 @@ export default class FridayPlugin extends Plugin {
 		folder: TFolder | null,
 		file: TFile | null,
 		epoch?: number,
+		opts?: { siteReady?: boolean },
 	) {
 		if (!this.foundryProjectConfigService) {
 			return;
@@ -1343,9 +1401,19 @@ export default class FridayPlugin extends Plugin {
 
 			// Step 5: Call Site.svelte's initialize method (NEW ARCHITECTURE)
 			if (this.siteComponent?.initialize) {
+				this.pendingSiteApply = null;
 				await this.siteComponent.initialize(projectState, epoch);
 			} else {
-				console.error('[Friday] Site component not registered - cannot apply configuration');
+				this.pendingSiteApply = { state: projectState, epoch };
+				if (opts?.siteReady === false) {
+					console.error(
+						'[Friday] Site component not registered - queued configuration until sidebar mounts',
+					);
+				} else {
+					console.error(
+						'[Friday] Site component not registered - cannot apply configuration',
+					);
+				}
 			}
 		} catch (error) {
 			if (!stillCurrent()) return;

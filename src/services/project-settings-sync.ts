@@ -1,6 +1,7 @@
 /**
  * Portable Garden project settings: talk to GET/PUT /v1/projects/:id/settings.
  */
+import { requestUrl } from 'obsidian';
 import { withMdfridayClientHeader } from '../mdfriday-client';
 import {
 	SETTINGS_PRODUCT,
@@ -27,7 +28,6 @@ async function requestJson(opts: {
 	headers: Record<string, string>;
 	body?: string;
 }): Promise<{ status: number; json: unknown }> {
-	const { requestUrl } = await import('obsidian');
 	const res = await requestUrl({
 		url: opts.url,
 		method: opts.method,

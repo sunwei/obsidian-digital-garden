@@ -1,6 +1,6 @@
 <script lang="ts">
 	import {App, Notice, TFolder, TFile} from "obsidian";
-	import FridayPlugin from "../main";
+	import FridayPlugin, { type SiteComponentHandle } from "../main";
 	import PublishPanel from "./publish/PublishPanel.svelte";
 	import {onMount, onDestroy, tick} from "svelte";
 	import type { PublishMethod } from "../types/publish";
@@ -300,6 +300,7 @@
 		'params.lastPublishUrl',
 		'params.logo',
 		'params.favicon',
+		'params.navLinks',
 		'params.subscribe',
 		'params.access',
 	]);
@@ -1123,6 +1124,8 @@
 	let serverRunning = false;
 	/** Bound preview port after listen(0); 0 means ask OS for an ephemeral port. */
 	let serverPort = 0;
+	/** Registered with Main; cleared in onDestroy so unmount cannot leave a stale handle. */
+	let siteHandle: SiteComponentHandle | null = null;
 
 	onMount(async () => {
 		themesDir = path.join(plugin.pluginDir, 'themes')
@@ -1132,25 +1135,24 @@
 		
 		// ==================== NEW ARCHITECTURE: Register component ====================
 		// Register this component to Main.ts for direct method calls
-		if (plugin.registerSiteComponent) {
-			plugin.registerSiteComponent({
-				// Core lifecycle methods
-				initialize,
-				
-				// Progress and callback methods
-				updateBuildProgress,
-				updatePublishProgress,
-				onBuildComplete,
-				onBuildError,
-				onPreviewStarted,
-				onPreviewError,
-				onPreviewStopped,
-				onPublishComplete,
+		siteHandle = {
+			// Core lifecycle methods
+			initialize,
+
+			// Progress and callback methods
+			updateBuildProgress,
+			updatePublishProgress,
+			onBuildComplete,
+			onBuildError,
+			onPreviewStarted,
+			onPreviewError,
+			onPreviewStopped,
+			onPublishComplete,
 			onPublishError,
 			onAccountUpdated,
 			onConnectionTestSuccess,
 			onConnectionTestError,
-			
+
 			// Quick share and utility methods (migrated from old architecture)
 			setSitePath: setSitePathExternal,
 			startPreviewAndWait,
@@ -1160,8 +1162,10 @@
 			followSelection,
 			notifyTargetsChanged,
 			openAccountFromGrowth,
-			enableAutoPublish
-		});
+			enableAutoPublish,
+		};
+		if (plugin.registerSiteComponent) {
+			plugin.registerSiteComponent(siteHandle);
 		}
 
 		await loadThemeList();
@@ -1384,17 +1388,41 @@
 
 	let brandSaveTimeout: ReturnType<typeof setTimeout> | null = null;
 
-	async function persistSiteFields() {
+	async function persistSiteFields(opts?: { allowEmptyBrand?: boolean }) {
 		if (brandSaveTimeout) {
 			clearTimeout(brandSaveTimeout);
 			brandSaveTimeout = null;
 		}
+		if (!plugin.currentProjectName || plugin.isProjectInitializing) return;
+
+		const existing = await plugin.getFoundryProjectConfigMap(plugin.currentProjectName);
+		const prevParams = (
+			existing['params'] && typeof existing['params'] === 'object'
+				? existing['params']
+				: {}
+		) as Record<string, unknown>;
+		const prevLogo = typeof prevParams.logo === 'string' ? prevParams.logo.trim() : '';
+		const prevFavicon =
+			typeof prevParams.favicon === 'string' ? prevParams.favicon.trim() : '';
+		const prevNav = Array.isArray(prevParams.navLinks) ? prevParams.navLinks : [];
+		const nextLogo = siteLogo.trim();
+		const nextFavicon = siteFavicon.trim();
+		const nextNav = serializeNavLinks(siteNavLinks);
+		const allowEmpty = opts?.allowEmptyBrand === true;
+
 		await saveFoundryConfig('title', siteName.trim());
 		// Access keys replace site password — clear legacy params.password if still set.
 		await saveFoundryConfig('params.password', '');
-		await saveFoundryConfig('params.logo', siteLogo.trim());
-		await saveFoundryConfig('params.favicon', siteFavicon.trim());
-		await saveFoundryConfig('params.navLinks', serializeNavLinks(siteNavLinks));
+		// Do not clobber non-empty disk branding with an empty UI (race before initialize).
+		if (nextLogo || allowEmpty || !prevLogo) {
+			await saveFoundryConfig('params.logo', nextLogo);
+		}
+		if (nextFavicon || allowEmpty || !prevFavicon) {
+			await saveFoundryConfig('params.favicon', nextFavicon);
+		}
+		if (nextNav.length > 0 || allowEmpty || prevNav.length === 0) {
+			await saveFoundryConfig('params.navLinks', nextNav);
+		}
 		await persistSubscribeFields();
 	}
 
@@ -1502,7 +1530,7 @@
 	async function clearBrandImage(which: 'logo' | 'favicon') {
 		if (which === 'logo') siteLogo = '';
 		else siteFavicon = '';
-		await persistSiteFields();
+		await persistSiteFields({ allowEmptyBrand: true });
 	}
 
 	function openThemesCatalog() {
@@ -1571,10 +1599,18 @@
 			clearTimeout(pathConfigSaveTimeout);
 			pathConfigSaveTimeout = null;
 		}
+		if (brandSaveTimeout) {
+			clearTimeout(brandSaveTimeout);
+			brandSaveTimeout = null;
+		}
 		stopClaimPoll();
 		unsubRemoteContext?.();
 		unsubRemoteContext = null;
 		window.removeEventListener('focus', onFocusMaybeRefreshClaim);
+		if (siteHandle) {
+			plugin.unregisterSiteComponent?.(siteHandle);
+			siteHandle = null;
+		}
 
 		// Clean up server
 		if (serverRunning) {

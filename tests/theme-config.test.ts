@@ -66,3 +66,19 @@ test('buildThemeConfigPatch carries the preserved navLinks and the new pack impo
 	assert.deepEqual(patch.params.navLinks, userLinks);
 	assert.deepEqual(patch.module.imports, [{ path: creator.packUrl }]);
 });
+
+test('empty logo/favicon strings are treated as unset and refill from theme', () => {
+	const params = mergeThemeSiteParams(
+		{ logo: '', favicon: '   ', navLinks: userLinks },
+		creator,
+	);
+	assert.equal(params.logo, 'favicon.svg');
+	assert.equal(params.favicon, 'favicon.svg');
+	assert.deepEqual(params.navLinks, userLinks);
+});
+
+test('non-empty user logo still wins over theme default', () => {
+	const params = mergeThemeSiteParams({ logo: 'mine.png' }, creator);
+	assert.equal(params.logo, 'mine.png');
+	assert.equal(params.favicon, 'favicon.svg');
+});
