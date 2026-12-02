@@ -36,11 +36,12 @@ import {allowFollow, type SelectionOrigin} from './selection/follow-policy';
 import type {ProgressUpdate, ProjectState, PublishProgressUpdate, SiteEventData, SiteEventType} from './types/events';
 import {normalizePublishMethod} from './types/publish';
 import {resolveDefaultTheme, shouldUseInternalRenderer} from './utils/theme';
-import {buildThemeConfigPatch} from './theme/theme-config';
+import {buildInitialProjectConfig} from './services/initial-project-config';
 import {joinPath, joinVaultPath} from './utils/common';
 import {
 	DEFAULT_CLOUDFLARE_ENV,
 	type CloudflareEnvResolved,
+	applyEnvEndpointsToSettings,
 	endpointsForEnv,
 	logLevelForCloudflareEnv,
 	resolveAccountBaseUrl,
@@ -541,27 +542,32 @@ export default class FridayPlugin extends Plugin {
 		this.foundryGlobalConfigService = createObsidianGlobalConfigService();
 		this.foundryProjectConfigService = createObsidianProjectConfigService();
 		
+		// Endpoints first. DEFAULT_SETTINGS ships the URLs empty (first install / no saved URLs),
+		// and every service below takes its `apiBaseUrl` at construction. Building any of them
+		// from an empty base makes `/v1/projects` a relative URL ("Invalid URL").
+		const endpoints = applyEnvEndpointsToSettings(this.settings);
+
 		// Create HTTP client for Serve service (with publish support)
 		const httpClient = createObsidianHttpClient();
 		this.foundryServeService = createObsidianServeService(httpClient, {
-			apiBaseUrl: this.settings.cloudflareApiBaseUrl,
+			apiBaseUrl: endpoints.apiBaseUrl,
 		});
 		this.foundryPublishService = createObsidianPublishService(httpClient, {
-			apiBaseUrl: this.settings.cloudflareApiBaseUrl,
-			publicBaseUrl: this.settings.cloudflarePublicBaseUrl,
+			apiBaseUrl: endpoints.apiBaseUrl,
+			publicBaseUrl: endpoints.publicBaseUrl,
 		});
 
 		// Account-level custom domains + remote projects share one Key holder.
 		// Publish owns its own session (setKey), so every auth path goes through setCloudflareKey.
 		const sessionControlPlane = new MdfridayControlPlaneClient(
-			this.settings.cloudflareApiBaseUrl,
+			endpoints.apiBaseUrl,
 			httpClient,
 		);
 		this.cloudflareSession = new CloudflareSession(sessionControlPlane);
 		this.syncCloudflareSession();
 		const dnsBackends = createDnsCredentialBackends(this);
 		this.foundryCustomDomainService = createObsidianCustomDomainService(httpClient, {
-			apiBaseUrl: this.settings.cloudflareApiBaseUrl,
+			apiBaseUrl: endpoints.apiBaseUrl,
 			session: this.cloudflareSession,
 			dnsTransport: new ObsidianDnsTransport(),
 			secretBackend: dnsBackends.secretBackend,
@@ -592,11 +598,11 @@ export default class FridayPlugin extends Plugin {
 			},
 		});
 		this.foundryRemoteProjectService = createObsidianRemoteProjectService(httpClient, {
-			apiBaseUrl: this.settings.cloudflareApiBaseUrl,
+			apiBaseUrl: endpoints.apiBaseUrl,
 			session: this.cloudflareSession,
 		});
 
-		// Resolve env (auto → local|staging) and wire live ControlPlane URL
+		// Persist the resolved env and reconcile the Key with it (the URLs above are already final).
 		await this.applyCloudflareEnv({ persist: true });
 		
 		// Auth / License only — Hugoverse domain service is deprecated;
@@ -1207,47 +1213,15 @@ export default class FridayPlugin extends Plugin {
 		// Default theme from catalog (Foundry downloads pack from module.imports.path)
 		const defaultEntry = await resolveDefaultTheme(this, isFolder);
 		
-		// Cloudflare V2 guest sites use root baseURL; public URL comes from control plane
-		const baseURL = '/';
-		
-		// Build complete configuration
-		const config: Record<string, unknown> = {
-			// Basic settings
-			baseURL,
-			title: projectName,
-			contentDir: 'content',
-			publishDir: 'public',
-			defaultContentLanguage: 'en',
-			
-			// Taxonomies (default Hugo taxonomies)
-			taxonomies: {
-				tag: 'tags',
-				category: 'categories'
-			},
-			
-			// Theme — Foundry downloads pack.zip from module.imports[0].path at build time
-			...(defaultEntry?.packUrl
-				? { module: buildThemeConfigPatch(defaultEntry).module }
-				: {}),
-
-			// Markdown renderer settings
-			markdown: {
-				useInternalRenderer: defaultEntry?.tags
-					? shouldUseInternalRenderer(defaultEntry.tags)
-					: true,
-			},
-			
-			// Site parameters
-			params: {
-				branding: true,
-				...(defaultEntry?.packUrl ? buildThemeConfigPatch(defaultEntry).params : {}),
-			},
-			
-			// Publish configuration
-			publish: {
-				method: publishMethod
-			}
-		};
+		// Base config (baseURL "/", theme, params, publish): shared with the e2e driver.
+		const config = buildInitialProjectConfig({
+			projectName,
+			publishMethod,
+			defaultEntry,
+			useInternalRenderer: defaultEntry?.tags
+				? shouldUseInternalRenderer(defaultEntry.tags)
+				: true,
+		});
 
 		// Scan folder structure if this is a folder project
 		if (folder && this.projectServiceManager && this.vaultBasePath) {
@@ -1965,16 +1939,11 @@ export default class FridayPlugin extends Plugin {
 	 */
 	async applyCloudflareEnv(opts: { persist?: boolean; noticeOnSwitch?: boolean } = {}): Promise<CloudflareEnvResolved> {
 		const resolved = DEFAULT_CLOUDFLARE_ENV;
-		const endpoints = endpointsForEnv(resolved);
 		const keyEnv = this.settings.mdfKeyEnv;
 		const existingKey = this.settings.mdfKey;
 
-		this.settings.cloudflareEnv = resolved;
-		this.settings.cloudflareResolvedEnv = resolved;
-		this.settings.cloudflareApiBaseUrl = endpoints.apiBaseUrl;
+		const endpoints = applyEnvEndpointsToSettings(this.settings, resolved);
 		registerMdfridayApiBaseUrl(endpoints.apiBaseUrl);
-		this.settings.cloudflarePublicBaseUrl = endpoints.publicBaseUrl;
-		this.settings.cloudflareAccountBaseUrl = endpoints.accountBaseUrl;
 		this.cloudflareEnvEpoch += 1;
 
 		if (Platform.isDesktop && this.themeApiService) {
@@ -1990,7 +1959,8 @@ export default class FridayPlugin extends Plugin {
 			publicBaseUrl: endpoints.publicBaseUrl,
 		});
 		// ObsidianRemoteProjectService has no endpoint hot-swap (its control plane is fixed at
-		// construction). The env is compile-time constant, so the URL never changes after init.
+		// construction). That is safe: the env is compile-time constant and initializeWorkspace
+		// builds it from `applyEnvEndpointsToSettings`, so its URL is final from the start.
 
 		if (existingKey) {
 			if (keyEnv && keyEnv !== resolved) {

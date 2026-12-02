@@ -220,10 +220,12 @@ export class GardenPluginDriver {
 	build: CoreEngine;
 	workspace: CoreEngine;
 	http: FetchPublishHttpClient;
-	patchFn: (entry: CatalogEntry) => {
-		module: unknown;
-		params: Record<string, unknown>;
-	};
+	initialConfigFn: (opts: {
+		projectName: string;
+		publishMethod: string;
+		defaultEntry: CatalogEntry | null;
+		useInternalRenderer: boolean;
+	}) => Record<string, unknown>;
 	coreVersion = '';
 	clientHeader = '';
 	workspaceId = '';
@@ -237,7 +239,7 @@ export class GardenPluginDriver {
 		this.build = undefined as unknown as CoreEngine;
 		this.workspace = undefined as unknown as CoreEngine;
 		this.http = undefined as unknown as FetchPublishHttpClient;
-		this.patchFn = undefined as unknown as GardenPluginDriver['patchFn'];
+		this.initialConfigFn = undefined as unknown as GardenPluginDriver['initialConfigFn'];
 		const base = mkdtempSync(path.join(opts.tmpRoot ?? tmpdir(), 'mdf-garden-e2e-'));
 		this.baseDir = base;
 		this.vaultDir = path.join(base, 'vault');
@@ -273,9 +275,9 @@ export class GardenPluginDriver {
 			apiBaseUrl: this.opts.apiBaseUrl,
 			publicBaseUrl: this.opts.publicBaseUrl,
 		});
-		const themeFile = path.join(REPO_ROOT, 'src/theme/theme-config.ts');
-		const mod = await import(pathToFileURL(themeFile).href);
-		this.patchFn = mod.buildThemeConfigPatch;
+		const initialFile = path.join(REPO_ROOT, 'src/services/initial-project-config.ts');
+		const initialMod = await import(pathToFileURL(initialFile).href);
+		this.initialConfigFn = initialMod.buildInitialProjectConfig;
 	}
 
 	async guestKey(): Promise<{ key: string; guestId: string; contentExpiresAt?: number }> {
@@ -323,19 +325,13 @@ export class GardenPluginDriver {
 
 	private async applyThemeConfig(name: string, theme: CatalogEntry): Promise<void> {
 		if (!theme.packUrl) throw new Error(`theme ${theme.slug} not entitled`);
-		const patch = this.patchFn(theme);
-		const initialConfig: Record<string, unknown> = {
-			baseURL: '/',
-			title: name,
-			contentDir: 'content',
-			publishDir: 'public',
-			defaultContentLanguage: 'en',
-			taxonomies: { tag: 'tags', category: 'categories' },
-			module: patch.module,
-			markdown: { useInternalRenderer: true },
-			params: { branding: true, ...patch.params },
-			publish: { method: 'cloudflare' },
-		};
+		// Same builder as the plugin's collectInitialConfig — keep the two from drifting.
+		const initialConfig = this.initialConfigFn({
+			projectName: name,
+			publishMethod: 'cloudflare',
+			defaultEntry: theme,
+			useInternalRenderer: true,
+		});
 		const set = await this.projectConfig.setAll(this.workspaceDir, name, initialConfig);
 		if (!set.success) throw new Error(`setAll: ${set.error}`);
 	}

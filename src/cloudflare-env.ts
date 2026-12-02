@@ -75,6 +75,37 @@ export function endpointsForEnv(env: CloudflareEnvResolved): CloudflareEndpoints
 	return { ...CLOUDFLARE_ENV_PRESETS[env] };
 }
 
+/** Settings fields owned by the compile-time Cloudflare env (never user-edited). */
+export type CloudflareEndpointSettings = {
+	cloudflareEnv?: string;
+	cloudflareResolvedEnv?: CloudflareEnvResolved | null;
+	cloudflareApiBaseUrl: string;
+	cloudflarePublicBaseUrl: string;
+	cloudflareAccountBaseUrl: string;
+};
+
+/**
+ * Write the env's API / public / account URLs into `settings` and return them.
+ *
+ * `DEFAULT_SETTINGS` ships these URLs empty, so on a first install (or any load where
+ * `data.json` has no URLs yet) they are empty until this runs. Every service that takes an
+ * `apiBaseUrl` at construction (remote projects, serve, publish, custom domains) must be built
+ * AFTER this call: an empty base turns `/v1/projects` into a relative URL that Obsidian's
+ * `requestUrl` rejects ("Invalid URL").
+ */
+export function applyEnvEndpointsToSettings(
+	settings: CloudflareEndpointSettings,
+	env: CloudflareEnvResolved = DEFAULT_CLOUDFLARE_ENV,
+): CloudflareEndpoints {
+	const endpoints = endpointsForEnv(env);
+	settings.cloudflareEnv = env;
+	settings.cloudflareResolvedEnv = env;
+	settings.cloudflareApiBaseUrl = endpoints.apiBaseUrl;
+	settings.cloudflarePublicBaseUrl = endpoints.publicBaseUrl;
+	settings.cloudflareAccountBaseUrl = endpoints.accountBaseUrl;
+	return endpoints;
+}
+
 type EnvSettings = {
 	cloudflareAccountBaseUrl?: string;
 	cloudflareApiBaseUrl?: string;

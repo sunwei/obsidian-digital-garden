@@ -9,7 +9,9 @@ class PublishDomainsSummaryModal extends Modal {
 	constructor(
 		app: App,
 		private plugin: FridayPlugin,
-		private selection: ObsidianDomainSelection,
+		// Do not name this `selection`: Obsidian's Modal.open() overwrites `this.selection`
+		// with the saved DOM text selection before calling onOpen().
+		private domainSelection: ObsidianDomainSelection,
 		private domains: ObsidianCustomDomain[],
 		private moves: PendingMove[],
 		private done: (ok: boolean) => void,
@@ -19,7 +21,7 @@ class PublishDomainsSummaryModal extends Modal {
 
 	onOpen(): void {
 		const t = uiT(this.plugin);
-		const { contentEl, selection, domains, moves } = this;
+		const { contentEl, domainSelection, domains, moves } = this;
 		contentEl.empty();
 		this.setTitle(t('domains_summary_title'));
 
@@ -32,12 +34,12 @@ class PublishDomainsSummaryModal extends Modal {
 			].join('');
 			list.createEl('li', { text });
 		}
-		for (const id of selection.domainIds) {
+		for (const id of domainSelection.domainIds) {
 			if (movedIds.has(id)) continue;
 			const host = domains.find((d) => d.id === id)?.hostname ?? id;
 			list.createEl('li', {
 				text:
-					id === selection.primaryDomainId
+					id === domainSelection.primaryDomainId
 						? t('domains_summary_primary', { host })
 						: t('domains_summary_secondary', { host }),
 			});
