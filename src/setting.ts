@@ -21,9 +21,10 @@ export class FridaySettingTab extends PluginSettingTab {
 	}
 
 	private credentialDesc(mdfKey: string | null): string {
+		const t = uiT(this.plugin);
 		return mdfKey
-			? `Key ${mdfKey.slice(0, 12)}… — copy to use on Account or another device.`
-			: 'Not created yet — issued automatically on first publish.';
+			? t('credential_desc_present', { prefix: mdfKey.slice(0, 12) })
+			: t('credential_desc_empty');
 	}
 
 	/**
@@ -47,21 +48,47 @@ export class FridaySettingTab extends PluginSettingTab {
 				cls: 'mdfriday-workspace-group',
 				items: [
 					{
-						name: 'Credential (mdf key)',
+						name: t('credential_heading'),
 						desc: this.credentialDesc(mdfKey),
-						aliases: ['mdf key', 'credential', 'api key', 'mdfriday key'],
+						aliases: [
+							'mdf key',
+							'credential',
+							'api key',
+							'mdfriday key',
+							'sign in',
+							'sign out',
+							'relogin',
+						],
 						render: (setting) => {
 							const key = this.plugin.settings.mdfKey;
 							setting.setDesc(this.credentialDesc(key));
 							setting.addExtraButton((btn) => {
 								btn.setIcon('copy');
-								btn.setTooltip('Copy key');
+								btn.setTooltip(t('credential_copy'));
 								btn.setDisabled(!key);
 								btn.onClick(async () => {
 									const live = this.plugin.settings.mdfKey;
 									if (!live) return;
 									await navigator.clipboard.writeText(live);
-									new Notice('Mdf key copied', 2000);
+									new Notice(t('credential_copied'), 2000);
+								});
+							});
+							if (key) {
+								setting.addButton((btn) => {
+									btn.setButtonText(t('credential_sign_out'));
+									btn.onClick(async () => {
+										this.plugin.clearMdfKey('logout');
+										await this.plugin.saveSettings();
+										new Notice(t('credential_signed_out'), 2500);
+										this.plugin.refreshSettingsUi();
+									});
+								});
+							}
+							setting.addButton((btn) => {
+								btn.setButtonText(t('credential_sign_in_again'));
+								btn.setCta();
+								btn.onClick(async () => {
+									await this.plugin.beginRelogin();
 								});
 							});
 						},

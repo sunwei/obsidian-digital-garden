@@ -92,7 +92,7 @@
   margin-left: 8px;
 }
 
-/* Nested lists under a SettingDefinitionItem (Projects / Domains / DNS credentials). */
+/* Nested lists under a SettingDefinitionItem (legacy / other settings shells). */
 .setting-item.mdfriday-setting-with-list {
   flex-wrap: wrap;
   align-items: flex-start;

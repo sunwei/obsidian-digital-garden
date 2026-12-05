@@ -1,15 +1,15 @@
 <script lang="ts">
 	/**
-	 * Advanced ▸ Access — enable toggle, scope catalog (create in-plugin), key count + Dashboard.
+	 * Advanced ▸ Access — enable toggle, scope catalog, key count + in-plugin keys Modal.
 	 */
 	import type FridayPlugin from '../main';
 	import {
-		dashboardAccessUrl,
 		getAccessKeyStatus,
 		listScopes,
 		type AccessKeyStatus,
 		type ScopeListItem,
 	} from '../access/access-service';
+	import { AccessKeysListModal } from '../access/access-keys-list-modal';
 	import { CreateScopeModal } from '../access/create-scope-modal';
 
 	export let plugin: FridayPlugin;
@@ -59,8 +59,15 @@
 		onChange({ enabled: !enabled });
 	}
 
-	function openDashboard() {
-		window.open(dashboardAccessUrl(plugin, boundId), '_blank');
+	function openKeysModal() {
+		if (!boundId || !projectName) return;
+		new AccessKeysListModal(plugin, {
+			projectId: boundId,
+			projectName,
+			onChanged: () => {
+				void load(projectName, isGuest, enabled, refreshKey + 1);
+			},
+		}).open();
 	}
 
 	function openCreateScope() {
@@ -139,12 +146,12 @@
 					<button
 						type="button"
 						class="adv-secondary-btn"
-						data-mdf-access-dashboard
-						on:click={openDashboard}
+						data-mdf-access-keys
+						on:click={openKeysModal}
 						disabled={!boundId}
 						title={!boundId ? t('ui.access_count_unpublished') : undefined}
 					>
-						{t('ui.access_manage_keys')}
+						{t('ui.access_view_keys')}
 					</button>
 				</div>
 			</div>

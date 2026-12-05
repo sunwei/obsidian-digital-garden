@@ -497,6 +497,7 @@ export class ProjectServiceManager {
 		kind?: string;
 		plan?: string;
 		error?: string;
+		code?: 'auth_invalid';
 	}> {
 		const key = this.plugin.settings.mdfKey;
 		if (!key) {
@@ -521,6 +522,12 @@ export class ProjectServiceManager {
 				const msg =
 					(errBody as { error?: { message?: string } } | null)?.error?.message ||
 					`HTTP ${res.status}`;
+				// Only clear on definitive auth failure — keep Key on network/5xx.
+				if (res.status === 401 || res.status === 403) {
+					this.plugin.clearMdfKey('auth_invalid');
+					await this.plugin.saveSettings();
+					return { success: false, code: 'auth_invalid', error: msg };
+				}
 				return { success: false, error: msg };
 			}
 			const account = (
@@ -601,8 +608,7 @@ export class ProjectServiceManager {
 	}
 
 	async logoutCloudflareUser(): Promise<void> {
-		this.plugin.settings.mdfKeyKind = this.plugin.settings.mdfKey ? 'guest' : null;
-		this.plugin.settings.mdfKeyPlan = this.plugin.settings.mdfKey ? 'guest' : null;
+		this.plugin.clearMdfKey('logout');
 		await this.plugin.saveSettings();
 	}
 

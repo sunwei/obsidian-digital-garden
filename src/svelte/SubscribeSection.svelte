@@ -3,17 +3,11 @@
 	 * Advanced options ▸ Subscribe card (subscribe capability).
 	 * Values are persisted by Site.svelte (params.subscribe); project/endpoint + server PATCH happen at publish.
 	 */
-	import { Menu } from 'obsidian';
 	import type FridayPlugin from '../main';
 	import type { CatalogEntry } from '../theme/types';
 	import { themeSupportsSubscribe } from '../subscribe/subscribe-core';
-	import {
-		dashboardAudienceUrl,
-		exportSubscribers,
-		getAudienceStatus,
-		type AudienceStatus,
-		type ExportFormat,
-	} from '../subscribe/subscribe-service';
+	import { getAudienceStatus, type AudienceStatus } from '../subscribe/subscribe-service';
+	import { SubscribersListModal } from '../subscribe/subscribers-list-modal';
 
 	export let plugin: FridayPlugin;
 	export let t: (key: string, params?: Record<string, unknown>) => string;
@@ -34,7 +28,6 @@
 
 	let status: AudienceStatus | null = null;
 	let loading = false;
-	let exporting = false;
 	let loadSeq = 0;
 
 	$: showThemeHint = !isGuest && enabled && !!themeEntry && !themeSupportsSubscribe(themeEntry);
@@ -75,26 +68,15 @@
 		onChange({ enabled, title, description: (e.currentTarget as HTMLInputElement).value });
 	}
 
-	function openDashboard() {
+	function openSubscribersModal() {
 		if (!status) return;
-		window.open(dashboardAudienceUrl(plugin, status.projectId), '_blank');
-	}
-
-	async function runExport(format: ExportFormat) {
-		if (!status || exporting) return;
-		exporting = true;
-		try {
-			await exportSubscribers(plugin, { projectId: status.projectId, format, localSourcePath: sourcePath });
-		} finally {
-			exporting = false;
-		}
-	}
-
-	function openExportMenu(e: MouseEvent) {
-		const menu = new Menu();
-		menu.addItem((i) => i.setTitle(t('ui.subscribe_export_csv')).setIcon('table').onClick(() => void runExport('csv')));
-		menu.addItem((i) => i.setTitle(t('ui.subscribe_export_md')).setIcon('file-text').onClick(() => void runExport('md')));
-		menu.showAtMouseEvent(e);
+		new SubscribersListModal(plugin, {
+			projectId: status.projectId,
+			localSourcePath: sourcePath,
+			onChanged: () => {
+				void load(projectName, isGuest, enabled, refreshKey);
+			},
+		}).open();
 	}
 </script>
 
@@ -168,20 +150,11 @@
 					<button
 						type="button"
 						class="adv-secondary-btn"
-						on:click={openDashboard}
+						on:click={openSubscribersModal}
 						disabled={!status}
 						title={!status ? t('ui.subscribe_count_unpublished') : undefined}
 					>
-						{t('ui.subscribe_view_dashboard')}
-					</button>
-					<button
-						type="button"
-						class="adv-secondary-btn"
-						disabled={exporting || !status}
-						on:click={openExportMenu}
-					>
-						<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5v8M5 8l3 3 3-3"/><path d="M3 12.5h10"/></svg>
-						{t('ui.subscribe_export')}
+						{t('ui.subscribe_view_list')}
 					</button>
 				</div>
 			</div>

@@ -371,6 +371,7 @@ export default class FridayPlugin extends Plugin {
 			import('./styles/mdf-tokens.css'),
 			import('./styles/apple-panel.css'),
 			import('./styles/capability-sections.css'),
+			import('./styles/mdf-data-table.css'),
 		]);
 		
 		this.themeApiService = themeApiService;
@@ -1806,6 +1807,16 @@ export default class FridayPlugin extends Plugin {
 			`obsidian://${OBSIDIAN_PROTOCOL_ACTION}?plugin=${OBSIDIAN_PROTOCOL_PLUGIN}&event=${intent}&status=ok`,
 		);
 		window.open(`${base}/?${q.toString()}`);
+	}
+
+	/**
+	 * Clear any local MDF Key and open Account without `key=` so the page mints a fresh user Key.
+	 * Use when the stored Key is revoked/invalid, or the user explicitly wants to sign in again.
+	 */
+	async beginRelogin(): Promise<void> {
+		this.clearMdfKey('relogin');
+		await this.saveSettings();
+		await this.openAccountInBrowser({ intent: 'claim' });
 	}
 
 	async loadSettings() {

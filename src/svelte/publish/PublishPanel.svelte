@@ -55,7 +55,7 @@
 	export let publishProgress: number;
 	export let publishUrl: string;
 	export let publishError: string;
-	export let publishErrorAction: 'claim_free' | 'upgrade_personal' | null = null;
+	export let publishErrorAction: 'claim_free' | 'upgrade_personal' | 'relogin' | null = null;
 	export let hasContent: boolean;
 	export let publishRevoked: boolean = false;
 	export let pathRemembered: boolean = false;
@@ -122,7 +122,7 @@
 	export let onOpenPreview: () => void;
 	export let onCopyPreview: () => void;
 	export let onContinueAuth: () => void;
-	export let onOpenAccount: (opts?: { intent?: 'claim' | 'upgrade' }) => void | Promise<void>;
+	export let onOpenAccount: (opts?: { intent?: 'claim' | 'upgrade' | 'relogin' }) => void | Promise<void>;
 	/** DomainPicker selection changed — parent tracks "takes effect on publish". */
 	export let onDomainSelectionChanged: ((info: DomainSelectionInfo) => void) | undefined = undefined;
 	/** Domain selection differs from what is live: highlight Publish. */
@@ -394,6 +394,10 @@
 
 	function onQuotaCta(e?: MouseEvent) {
 		e?.stopPropagation();
+		if (publishErrorAction === 'relogin') {
+			void onOpenAccount({ intent: 'relogin' });
+			return;
+		}
 		if (publishErrorAction === 'claim_free' || planTier === 'guest') {
 			void openClaimAccount(e);
 			return;
@@ -1001,7 +1005,7 @@
 									</div>
 								</header>
 								<div class="adv-block-body">
-									<table class="nav-links-table">
+									<table class="mdf-data-table nav-links-table">
 										<thead>
 											<tr>
 												<th>{t('ui.nav_links_title_col')}</th>
@@ -1141,9 +1145,11 @@
 						<p class="helper warn">{publishError}</p>
 						{#if publishErrorAction}
 							<button type="button" class="btn btn-primary btn-pill" on:click={onQuotaCta}>
-								{publishErrorAction === 'claim_free'
-									? t('ui.plan_cta_claim_sites')
-									: t('ui.plan_cta_upgrade_sites')}
+								{publishErrorAction === 'relogin'
+									? t('ui.plan_cta_relogin')
+									: publishErrorAction === 'claim_free'
+										? t('ui.plan_cta_claim_sites')
+										: t('ui.plan_cta_upgrade_sites')}
 							</button>
 						{/if}
 					</div>

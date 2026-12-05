@@ -4,9 +4,11 @@
 	 * Payment connections are managed in Settings ▸ Payment Providers (same inventory as Dashboard /payments/).
 	 */
 	import type FridayPlugin from '../main';
-	import { dashboardSalesUrl, getCommerceSetup, type CommerceSetup } from '../commerce/commerce-service';
+	import { getCommerceSetup, type CommerceSetup } from '../commerce/commerce-service';
 	import { ContactEmailModal } from '../commerce/contact-email-modal';
 	import { CreateOfferModal } from '../commerce/create-offer-modal';
+	import { StoreListModal, type StoreModalTab } from '../commerce/store-list-modal';
+	import { PaymentsListModal } from '../settings/payments/payments-list-modal';
 
 	export let plugin: FridayPlugin;
 	export let t: (key: string, params?: Record<string, unknown>) => string;
@@ -31,6 +33,7 @@
 		!locked && enabled && setup?.offers
 			? setup.offers.filter((o) => o.sellable).length
 			: 0;
+	$: ordersLast30d = !locked && enabled ? (setup?.ordersLast30d ?? 0) : 0;
 	$: boundId = setup?.projectId ?? null;
 	$: void load(projectName, locked, enabled, refreshKey);
 
@@ -58,9 +61,14 @@
 		onChange({ enabled: !enabled });
 	}
 
-	function openDashboard() {
-		if (!boundId) return;
-		window.open(dashboardSalesUrl(plugin, boundId), '_blank');
+	function openStore(initialTab: StoreModalTab = 'products') {
+		if (!boundId || !projectName) return;
+		new StoreListModal(plugin, {
+			projectId: boundId,
+			projectName,
+			initialTab,
+			onChanged: reload,
+		}).open();
 	}
 
 	function openContact() {
@@ -70,7 +78,7 @@
 	}
 
 	function openPaymentsSettings() {
-		plugin.openSettingsTab({ section: 'payments' });
+		new PaymentsListModal(plugin, { onChanged: reload }).open();
 	}
 
 	function openCreateOffer() {
@@ -158,25 +166,47 @@
 					{/if}
 				</div>
 			{/if}
-			<div class="mdf-cap-stats">
-				<div class="mdf-cap-stats-count">
-					<div class="mdf-cap-stats-num">{loading && enabled ? '…' : offerCount}</div>
-					<div class="mdf-cap-stats-label">
-						{loading && enabled
-							? t('ui.adv_sales_total')
-							: t('ui.adv_sales_stats', { offers: offerCount, sellable: sellableCount })}
-					</div>
+			<div class="mdf-cap-stats mdf-store-stats">
+				<div class="mdf-store-stats-metrics">
+					<button
+						type="button"
+						class="mdf-store-stat"
+						disabled={!boundId}
+						on:click={() => openStore('products')}
+					>
+						<span class="mdf-store-stat-num">{loading && enabled ? '…' : offerCount}</span>
+						<span class="mdf-store-stat-text">
+							<span class="mdf-store-stat-title">{t('ui.adv_sales_total')}</span>
+							<span class="mdf-store-stat-sub"
+								>{loading && enabled
+									? '…'
+									: t('ui.store_stat_sellable', { n: sellableCount })}</span
+							>
+						</span>
+					</button>
+					<button
+						type="button"
+						class="mdf-store-stat"
+						disabled={!boundId}
+						on:click={() => openStore('sales')}
+					>
+						<span class="mdf-store-stat-num">{loading && enabled ? '…' : ordersLast30d}</span>
+						<span class="mdf-store-stat-text">
+							<span class="mdf-store-stat-title">{t('ui.store_stat_orders')}</span>
+							<span class="mdf-store-stat-sub">{t('ui.store_stat_orders_sub')}</span>
+						</span>
+					</button>
 				</div>
 				<div class="mdf-cap-stats-actions">
 					<button
 						type="button"
 						class="adv-secondary-btn"
-						data-mdf-sales-dashboard
-						on:click={openDashboard}
+						data-mdf-view-store
+						on:click={() => openStore('products')}
 						disabled={!boundId}
 						title={!boundId ? t('ui.adv_sales_count_unpublished') : undefined}
 					>
-						{t('ui.adv_sales_view_dashboard')}
+						{t('ui.store_view_store')}
 					</button>
 				</div>
 			</div>
@@ -186,8 +216,6 @@
 				<p class="helper">{t('ui.adv_sales_count_unpublished')}</p>
 			{:else if enabled && setup && !setup.canSell}
 				<p class="helper">{t('ui.adv_sales_setup_hint')}</p>
-			{:else if enabled && setup?.ordersLast30d != null && setup.ordersLast30d > 0}
-				<p class="helper">{t('ui.adv_sales_orders', { n: setup.ordersLast30d })}</p>
 			{/if}
 		{/if}
 	</div>
@@ -258,22 +286,63 @@
 		border: 1px solid #e3ebff;
 		flex-wrap: wrap;
 	}
-	.mdf-cap-stats-num {
-		font-size: 22px;
-		font-weight: 700;
-		letter-spacing: -0.02em;
-		line-height: 1.1;
-		color: var(--apple-text, #1d1d1f);
-	}
-	.mdf-cap-stats-label {
-		margin-top: 2px;
-		font-size: 11px;
-		font-weight: 500;
-		color: var(--apple-secondary, #86868b);
-	}
 	.mdf-cap-stats-actions {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
+	}
+	.mdf-store-stats-metrics {
+		display: flex;
+		align-items: center;
+		gap: 20px;
+		min-width: 0;
+		flex: 1;
+		flex-wrap: wrap;
+	}
+	.mdf-store-stat {
+		appearance: none;
+		border: none;
+		background: transparent;
+		padding: 0;
+		margin: 0;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		text-align: left;
+		cursor: pointer;
+		box-shadow: none;
+		min-height: 0;
+		font-family: inherit;
+		color: inherit;
+	}
+	.mdf-store-stat:disabled {
+		cursor: default;
+		opacity: 0.75;
+	}
+	.mdf-store-stat-num {
+		font-size: 22px;
+		font-weight: 700;
+		letter-spacing: -0.02em;
+		line-height: 1;
+		color: var(--apple-text, #1d1d1f);
+	}
+	.mdf-store-stat-text {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		min-width: 0;
+	}
+	.mdf-store-stat-title {
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1.2;
+		color: var(--apple-secondary, #86868b);
+	}
+	.mdf-store-stat-sub {
+		font-size: 11px;
+		font-weight: 400;
+		line-height: 1.2;
+		color: var(--apple-secondary, #86868b);
+		opacity: 0.9;
 	}
 </style>

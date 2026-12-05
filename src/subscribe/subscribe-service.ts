@@ -21,9 +21,12 @@ import {
 	type AudienceSummary,
 	type MarkdownLabels,
 	type PatchOutcome,
+	type SubscriberRecord,
 	type SubscribersPage,
 	type VaultIndex,
 } from './subscribe-core';
+
+export type { SubscriberRecord };
 
 export type ExportFormat = 'csv' | 'md';
 
@@ -55,7 +58,7 @@ async function userToken(plugin: FridayPlugin): Promise<{ token: string; kind: '
 async function apiJson(
 	plugin: FridayPlugin,
 	token: string,
-	method: 'GET' | 'PATCH',
+	method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
 	path: string,
 	body?: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> | null }> {
@@ -178,6 +181,55 @@ export async function syncSubscribeOnPublish(
 	} catch (e) {
 		console.warn('[subscribe] publish sync failed', e);
 	}
+}
+
+// ---------------------------------------------------------------- list / delete
+
+export type ListSubscribersResult = {
+	subscribers: SubscriberRecord[];
+	total?: number;
+	nextCursor: string | null;
+};
+
+/** One page of subscribers (cursor pagination). */
+export async function listSubscribers(
+	plugin: FridayPlugin,
+	projectId: string,
+	opts?: { cursor?: string | null; limit?: number },
+): Promise<ListSubscribersResult> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') {
+		throw new Error(tr(plugin, 'ui.subscribe_guest_hint'));
+	}
+	const limit = opts?.limit ?? 50;
+	const cursor = opts?.cursor ? `&cursor=${encodeURIComponent(opts.cursor)}` : '';
+	const path = `/v1/projects/${encodeURIComponent(projectId)}/subscribers?limit=${limit}${cursor}`;
+	const r = await apiJson(plugin, auth.token, 'GET', path);
+	if (r.status !== 200 || !r.json) {
+		throw new Error(`HTTP ${r.status} ${errorCode(r.json)}`.trim());
+	}
+	const page = r.json as unknown as SubscribersPage;
+	return {
+		subscribers: page.subscribers ?? [],
+		total: typeof page.total === 'number' ? page.total : undefined,
+		nextCursor: page.nextCursor ?? null,
+	};
+}
+
+/** Remove one subscriber. 404 is treated as already gone (ok). */
+export async function deleteSubscriber(
+	plugin: FridayPlugin,
+	projectId: string,
+	subscriberId: string,
+): Promise<{ ok: boolean; error?: string }> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') {
+		return { ok: false, error: tr(plugin, 'ui.subscribe_guest_hint') };
+	}
+	const path = `/v1/projects/${encodeURIComponent(projectId)}/subscribers/${encodeURIComponent(subscriberId)}`;
+	const r = await apiJson(plugin, auth.token, 'DELETE', path);
+	if ((r.status >= 200 && r.status < 300) || r.status === 404) return { ok: true };
+	return { ok: false, error: `HTTP ${r.status} ${errorCode(r.json)}`.trim() };
 }
 
 // ---------------------------------------------------------------- export

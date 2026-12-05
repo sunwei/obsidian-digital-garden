@@ -202,7 +202,7 @@
 	let lastRemoteProjects: Array<Record<string, unknown> & { id: string; sourcePath?: string | null; workspaceId?: string | null; status?: string; settings?: Record<string, unknown>; settingsRevision?: number }> = [];
 	let publishError = '';
 	/** When set, show upgrade CTA under the error (quota / plan limits). */
-	let publishErrorAction: 'claim_free' | 'upgrade_personal' | null = null;
+	let publishErrorAction: 'claim_free' | 'upgrade_personal' | 'relogin' | null = null;
 	let selectedPublishOption: PublishMethod = normalizePublishMethod();
 
 	/** Pre-auth: show inline before opening Turnstile browser */
@@ -960,7 +960,10 @@
 	async function refreshQuotaSnapshot() {
 		const mgr = plugin.projectServiceManager;
 		if (!mgr) return;
-		await mgr.refreshCloudflareAccount();
+		const r = await mgr.refreshCloudflareAccount();
+		if (r.code === 'auth_invalid') {
+			handleAuthInvalid();
+		}
 		remoteProjectContext.invalidate(
 			plugin.currentProjectName || projectName || undefined,
 		);
@@ -1002,6 +1005,15 @@
 		claimPollUntil = 0;
 	}
 
+	/** Surface expired/revoked Key and offer one-click re-login. */
+	function handleAuthInvalid() {
+		stopClaimPoll();
+		publishError = t('ui.err_auth_invalid');
+		publishErrorAction = 'relogin';
+		quotaRevision += 1;
+		accountEpoch += 1;
+	}
+
 	/** After opening Account in browser, poll until plan leaves guest (or timeout). */
 	export function startClaimPoll() {
 		stopClaimPoll();
@@ -1015,7 +1027,12 @@
 				const mgr = plugin.projectServiceManager;
 				if (!mgr) return;
 				const r = await mgr.refreshCloudflareAccount();
-				if (!r.success) return;
+				if (!r.success) {
+					if (r.code === 'auth_invalid') {
+						handleAuthInvalid();
+					}
+					return;
+				}
 				const plan = (plugin.settings.mdfKeyPlan || '').toLowerCase();
 				const kind = (plugin.settings.mdfKeyKind || '').toLowerCase();
 				if (kind === 'user' || (plan && plan !== 'guest')) {
@@ -1039,7 +1056,12 @@
 	function onFocusMaybeRefreshClaim() {
 		if (!claimPollTimer) return;
 		void plugin.projectServiceManager?.refreshCloudflareAccount().then((r) => {
-			if (!r?.success) return;
+			if (!r?.success) {
+				if (r?.code === 'auth_invalid') {
+					handleAuthInvalid();
+				}
+				return;
+			}
 			const plan = (plugin.settings.mdfKeyPlan || '').toLowerCase();
 			const kind = (plugin.settings.mdfKeyKind || '').toLowerCase();
 			if (kind === 'user' || (plan && plan !== 'guest')) {
@@ -1074,8 +1096,15 @@
 		const isNetwork =
 			code === 'network' ||
 			/ERR_CONNECTION_RESET|ECONNRESET|ERR_CONNECTION_CLOSED|socket hang up|network/i.test(raw);
+		const isAuthInvalid =
+			code === 'auth_invalid' ||
+			(!plugin.settings.mdfKey && /HTTP 401|HTTP 403|unauthorized|invalid.?key|No MDF Key/i.test(raw)) ||
+			/HTTP 401|HTTP 403|unauthorized|invalid.?key/i.test(raw);
 
-		if (isQuota) {
+		if (isAuthInvalid) {
+			publishError = t('ui.err_auth_invalid');
+			publishErrorAction = 'relogin';
+		} else if (isQuota) {
 			if (planLower === 'guest' || planLower === '' || !plugin.settings.mdfKeyPlan) {
 				publishError = isStorage
 					? t('ui.err_quota_storage_guest')
@@ -1251,7 +1280,12 @@
 		}
 	}
 
-	async function openAccountFromGrowth(opts?: { intent?: 'claim' | 'upgrade' }) {
+	async function openAccountFromGrowth(opts?: { intent?: 'claim' | 'upgrade' | 'relogin' }) {
+		if (opts?.intent === 'relogin') {
+			await plugin.beginRelogin();
+			startClaimPoll();
+			return;
+		}
 		await plugin.openAccountInBrowser({
 			intent: opts?.intent === 'upgrade' ? 'upgrade' : 'claim',
 		});

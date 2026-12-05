@@ -8,6 +8,7 @@
 	} from '@mdfriday/core';
 	import type FridayPlugin from '../../main';
 	import { confirmMoveDomain } from '../../settings/domains/move-domain-modal';
+	import { DomainsListModal } from '../../settings/domains/domains-list-modal';
 	import {
 		isApexHost,
 		notifyDomainsChanged,
@@ -159,7 +160,12 @@
 	}
 
 	function openSettings(): void {
-		plugin.openSettingsTab();
+		new DomainsListModal(plugin, {
+			onChanged: () => {
+				notifyDomainsChanged(plugin);
+				void load();
+			},
+		}).open();
 	}
 </script>
 

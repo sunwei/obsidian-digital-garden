@@ -1,6 +1,5 @@
 /**
- * Commerce capability — Obsidian side: publish stamps + setup APIs (settings / Creem / offers).
- * Orders & after-sales stay on the Dashboard.
+ * Commerce capability — Obsidian side: publish stamps + setup APIs + Store Modal (offers / orders).
  */
 import { Notice, requestUrl } from 'obsidian';
 import type FridayPlugin from '../main';
@@ -335,6 +334,227 @@ export async function connectCreem(
 		...(reason ? { reason } : {}),
 		...(webhookUrl ? { webhookUrl } : {}),
 	};
+}
+
+// ---------------------------------------------------------------- Store Modal: offers / orders
+
+export type OfferRow = {
+	id: string;
+	name: string;
+	summary?: string | null;
+	status: string;
+	sellable: boolean;
+	grantsSummary: string[];
+	pricesLabel: string;
+	syncFailed: boolean;
+};
+
+export type OrderRow = {
+	id: string;
+	buyerEmail: string;
+	buyerName?: string | null;
+	offerName: string;
+	amountLabel: string;
+	status: string;
+	keyStatus: string | null;
+	accessKeyId: string | null;
+	createdAt: string | null;
+	providerOrderUrl?: string | null;
+};
+
+function formatMoney(amount: unknown): string {
+	if (!amount || typeof amount !== 'object') return '—';
+	const a = amount as { amountMinor?: number; currency?: string };
+	const minor = typeof a.amountMinor === 'number' ? a.amountMinor : NaN;
+	const currency = typeof a.currency === 'string' ? a.currency : 'USD';
+	if (!Number.isFinite(minor)) return '—';
+	try {
+		return new Intl.NumberFormat(undefined, {
+			style: 'currency',
+			currency,
+		}).format(minor / 100);
+	} catch {
+		return `${(minor / 100).toFixed(2)} ${currency}`;
+	}
+}
+
+function priceLine(p: Record<string, unknown>): string {
+	const money = formatMoney(p.amount);
+	const billing = String(p.billing ?? 'one_time');
+	if (billing === 'recurring') {
+		const interval = String(p.interval ?? 'month');
+		return `${money}/${interval}`;
+	}
+	return money;
+}
+
+function parseOfferRow(raw: unknown): OfferRow | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const o = raw as Record<string, unknown>;
+	const id = String(o.id ?? '').trim();
+	if (!id) return null;
+	const grants = Array.isArray(o.grants) ? o.grants : [];
+	const grantsSummary = grants
+		.map((g) =>
+			g && typeof g === 'object' ? String((g as { scope?: string }).scope ?? '') : '',
+		)
+		.filter(Boolean);
+	const prices = Array.isArray(o.prices) ? o.prices : [];
+	const pricesLabel = prices
+		.filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
+		.map(priceLine)
+		.join(' · ');
+	let syncFailed = false;
+	for (const p of prices) {
+		if (!p || typeof p !== 'object') continue;
+		const listings = Array.isArray((p as { listings?: unknown }).listings)
+			? ((p as { listings: unknown[] }).listings)
+			: [];
+		if (listings.some((l) => l && typeof l === 'object' && (l as { syncStatus?: string }).syncStatus === 'failed')) {
+			syncFailed = true;
+			break;
+		}
+	}
+	return {
+		id,
+		name: String(o.name ?? 'Offer'),
+		summary: typeof o.summary === 'string' ? o.summary : null,
+		status: String(o.status ?? 'active'),
+		sellable: o.sellable === true,
+		grantsSummary,
+		pricesLabel: pricesLabel || '—',
+		syncFailed,
+	};
+}
+
+function parseOrderRow(raw: unknown): OrderRow | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const o = raw as Record<string, unknown>;
+	const id = String(o.id ?? '').trim();
+	if (!id) return null;
+	const buyer = o.buyer && typeof o.buyer === 'object' ? (o.buyer as Record<string, unknown>) : {};
+	const offer = o.offer && typeof o.offer === 'object' ? (o.offer as Record<string, unknown>) : {};
+	const accessKey =
+		o.accessKey && typeof o.accessKey === 'object' ? (o.accessKey as Record<string, unknown>) : null;
+	return {
+		id,
+		buyerEmail: typeof buyer.email === 'string' ? buyer.email : '—',
+		buyerName: typeof buyer.name === 'string' ? buyer.name : null,
+		offerName: typeof offer.name === 'string' ? offer.name : '—',
+		amountLabel: formatMoney(o.amount),
+		status: String(o.status ?? ''),
+		keyStatus: accessKey && typeof accessKey.status === 'string' ? accessKey.status : null,
+		accessKeyId: accessKey && typeof accessKey.id === 'string' ? accessKey.id : null,
+		createdAt: typeof o.createdAt === 'string' ? o.createdAt : null,
+		providerOrderUrl: typeof o.providerOrderUrl === 'string' ? o.providerOrderUrl : null,
+	};
+}
+
+export async function listOffers(
+	plugin: FridayPlugin,
+	projectId: string,
+	opts?: { status?: string },
+): Promise<OfferRow[]> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') throw new Error(tr(plugin, 'ui.adv_sales_guest_hint'));
+	const status = opts?.status ?? 'active';
+	const r = await apiJson(
+		plugin,
+		auth.token,
+		'GET',
+		`/v1/projects/${encodeURIComponent(projectId)}/offers?status=${encodeURIComponent(status)}`,
+	);
+	if (r.status !== 200 || !r.json) throw new Error(r.errorMessage || `HTTP ${r.status}`);
+	const raw = Array.isArray(r.json.offers)
+		? r.json.offers
+		: Array.isArray(r.json.items)
+			? r.json.items
+			: [];
+	return raw.map(parseOfferRow).filter((o): o is OfferRow => !!o);
+}
+
+export async function archiveOffer(
+	plugin: FridayPlugin,
+	projectId: string,
+	offerId: string,
+): Promise<void> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') throw new Error(tr(plugin, 'ui.adv_sales_guest_hint'));
+	const r = await apiJson(
+		plugin,
+		auth.token,
+		'PATCH',
+		`/v1/projects/${encodeURIComponent(projectId)}/offers/${encodeURIComponent(offerId)}`,
+		{ status: 'archived' },
+	);
+	if (r.status < 200 || r.status >= 300) throw new Error(r.errorMessage || `HTTP ${r.status}`);
+}
+
+export async function syncOffer(
+	plugin: FridayPlugin,
+	projectId: string,
+	offerId: string,
+): Promise<void> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') throw new Error(tr(plugin, 'ui.adv_sales_guest_hint'));
+	const r = await apiJson(
+		plugin,
+		auth.token,
+		'POST',
+		`/v1/projects/${encodeURIComponent(projectId)}/offers/${encodeURIComponent(offerId)}/sync`,
+		{},
+	);
+	if (r.status < 200 || r.status >= 300) throw new Error(r.errorMessage || `HTTP ${r.status}`);
+}
+
+export type ListOrdersResult = {
+	orders: OrderRow[];
+	nextCursor: string | null;
+};
+
+export async function listOrders(
+	plugin: FridayPlugin,
+	projectId: string,
+	opts?: { cursor?: string | null; limit?: number; status?: string },
+): Promise<ListOrdersResult> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') throw new Error(tr(plugin, 'ui.adv_sales_guest_hint'));
+	const params = new URLSearchParams();
+	params.set('limit', String(opts?.limit ?? 20));
+	if (opts?.cursor) params.set('cursor', opts.cursor);
+	if (opts?.status) params.set('status', opts.status);
+	const r = await apiJson(
+		plugin,
+		auth.token,
+		'GET',
+		`/v1/projects/${encodeURIComponent(projectId)}/orders?${params.toString()}`,
+	);
+	if (r.status !== 200 || !r.json) throw new Error(r.errorMessage || `HTTP ${r.status}`);
+	const raw = Array.isArray(r.json.items) ? r.json.items : Array.isArray(r.json.orders) ? r.json.orders : [];
+	return {
+		orders: raw.map(parseOrderRow).filter((o): o is OrderRow => !!o),
+		nextCursor: typeof r.json.nextCursor === 'string' ? r.json.nextCursor : null,
+	};
+}
+
+export type OrderAfterSalesAction = 'revoke' | 'restore' | 'reissue';
+
+export async function runOrderAfterSales(
+	plugin: FridayPlugin,
+	projectId: string,
+	orderId: string,
+	action: OrderAfterSalesAction,
+): Promise<void> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') throw new Error(tr(plugin, 'ui.adv_sales_guest_hint'));
+	const r = await apiJson(
+		plugin,
+		auth.token,
+		'POST',
+		`/v1/projects/${encodeURIComponent(projectId)}/orders/${encodeURIComponent(orderId)}/${action}`,
+		{},
+	);
+	if (r.status < 200 || r.status >= 300) throw new Error(r.errorMessage || `HTTP ${r.status}`);
 }
 
 export async function createOffer(

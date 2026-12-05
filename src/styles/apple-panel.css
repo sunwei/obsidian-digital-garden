@@ -1568,25 +1568,15 @@
   margin-bottom: 8px;
 }
 
+/* Table chrome lives in mdf-data-table.css (shared with Modals). */
 .workspace-leaf-content[data-type="MDFriday_Garden"] .mdf-apple-panel .nav-links-table {
-  width: 100%;
-  border-collapse: collapse;
   font-size: 11px;
   margin-bottom: 8px;
 }
 
 .workspace-leaf-content[data-type="MDFriday_Garden"] .mdf-apple-panel .nav-links-table th,
 .workspace-leaf-content[data-type="MDFriday_Garden"] .mdf-apple-panel .nav-links-table td {
-  border: 1px solid var(--apple-divider);
   padding: 4px 6px;
-  text-align: left;
-  vertical-align: middle;
-}
-
-.workspace-leaf-content[data-type="MDFriday_Garden"] .mdf-apple-panel .nav-links-table th {
-  color: var(--apple-secondary);
-  font-weight: 500;
-  background: var(--apple-section);
 }
 
 .workspace-leaf-content[data-type="MDFriday_Garden"] .mdf-apple-panel .nav-links-table th:last-child,

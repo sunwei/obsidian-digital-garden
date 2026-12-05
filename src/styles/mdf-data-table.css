@@ -1,0 +1,174 @@
+/**
+ * Shared data table — usable in the Garden leaf AND Obsidian Modals.
+ * Visual language matches Advanced → Navigation links.
+ */
+
+.mdf-data-table-wrap {
+	--mdf-dt-text: var(--apple-text, var(--text-normal, #1d1d1f));
+	--mdf-dt-secondary: var(--apple-secondary, var(--text-muted, #86868b));
+	--mdf-dt-divider: var(--apple-divider, var(--background-modifier-border, rgba(0, 0, 0, 0.08)));
+	--mdf-dt-section: var(--apple-section, var(--background-secondary, #fbfbfd));
+	--mdf-dt-blue: var(--apple-blue, var(--interactive-accent, #0071e3));
+	--mdf-dt-danger: var(--apple-danger, var(--text-error, #ff3b30));
+	width: 100%;
+}
+
+.mdf-data-table-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin-bottom: 12px;
+}
+
+.mdf-data-table-toolbar-meta {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.mdf-data-table-toolbar-title {
+	font-size: 16px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	color: var(--mdf-dt-text);
+}
+
+.mdf-data-table-toolbar-sub {
+	font-size: 12px;
+	color: var(--mdf-dt-secondary);
+}
+
+.mdf-data-table-toolbar-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.mdf-data-table-controls {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin-bottom: 12px;
+}
+
+.mdf-data-table-controls-left {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.mdf-data-table-scroll {
+	width: 100%;
+	overflow: auto;
+	max-height: min(60vh, 480px);
+	border-radius: 8px;
+}
+
+.mdf-data-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+	color: var(--mdf-dt-text);
+}
+
+.mdf-data-table th,
+.mdf-data-table td {
+	border: 1px solid var(--mdf-dt-divider);
+	padding: 6px 8px;
+	text-align: left;
+	vertical-align: middle;
+}
+
+.mdf-data-table th {
+	color: var(--mdf-dt-secondary);
+	font-weight: 500;
+	background: var(--mdf-dt-section);
+	position: sticky;
+	top: 0;
+	z-index: 1;
+}
+
+.mdf-data-table th.mdf-dt-check,
+.mdf-data-table td.mdf-dt-check {
+	width: 36px;
+	text-align: center;
+	padding: 6px 4px;
+}
+
+.mdf-data-table th.mdf-dt-align-right,
+.mdf-data-table td.mdf-dt-align-right {
+	text-align: right;
+}
+
+.mdf-data-table th.mdf-dt-align-center,
+.mdf-data-table td.mdf-dt-align-center {
+	text-align: center;
+}
+
+.mdf-data-table tbody tr.mdf-dt-selected {
+	background: rgba(0, 113, 227, 0.06);
+}
+
+.mdf-data-table tbody tr:hover {
+	background: rgba(0, 0, 0, 0.03);
+}
+
+.mdf-data-table .mdf-dt-cell-link {
+	color: var(--mdf-dt-blue);
+	text-decoration: none;
+}
+
+.mdf-data-table .mdf-dt-cell-link:hover {
+	text-decoration: underline;
+}
+
+.mdf-data-table-empty,
+.mdf-data-table-loading {
+	padding: 28px 12px;
+	text-align: center;
+	font-size: 13px;
+	color: var(--mdf-dt-secondary);
+}
+
+.mdf-data-table-footer {
+	display: flex;
+	justify-content: center;
+	margin-top: 12px;
+}
+
+/* Modal shell for list UIs */
+.modal.mdf-data-table-modal {
+	width: min(720px, 92vw);
+	max-width: 92vw;
+}
+
+.modal.mdf-data-table-modal.mdf-access-keys-modal,
+.modal.mdf-data-table-modal.mdf-store-modal,
+.modal.mdf-data-table-modal.mdf-projects-modal,
+.modal.mdf-data-table-modal.mdf-domains-modal,
+.modal.mdf-data-table-modal.mdf-credentials-modal,
+.modal.mdf-data-table-modal.mdf-payments-modal {
+	width: min(880px, 94vw);
+}
+
+.modal.mdf-data-table-modal .modal-content {
+	padding-top: 8px;
+}
+
+.modal.mdf-data-table-modal .modal-title {
+	display: none;
+}
+
+/* Alias: keep old class name working inside the panel */
+.mdf-data-table.nav-links-table,
+.nav-links-table.mdf-data-table {
+	margin-bottom: 8px;
+}
