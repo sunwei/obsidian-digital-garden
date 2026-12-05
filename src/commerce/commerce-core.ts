@@ -4,7 +4,7 @@
  * Stub markdown lives in the plugin workspace, never in the vault.
  */
 import path from 'path';
-import { brandPathForStamp } from '../branding/brand-path';
+import { brandPathForStamp } from '../branding/brand-path.ts';
 
 export const COMMERCE_PAGE_SLUGS = ['purchase', 'store', 'privacy'] as const;
 export type CommercePageSlug = (typeof COMMERCE_PAGE_SLUGS)[number];
@@ -127,12 +127,11 @@ export function isStoreNavUrl(url: string): boolean {
 		trimmed === 'store' ||
 		trimmed.endsWith('/store.html') ||
 		trimmed.endsWith('/store') ||
-		isPricingNavUrl(url)
+		matchesPricingNavUrl(url)
 	);
 }
 
-/** @deprecated Prefer {@link isStoreNavUrl}. */
-export function isPricingNavUrl(url: string): boolean {
+function matchesPricingNavUrl(url: string): boolean {
 	const raw = String(url || '').trim().toLowerCase();
 	if (!raw) return false;
 	const noHash = raw.split('#')[0]?.split('?')[0] ?? raw;
@@ -145,6 +144,11 @@ export function isPricingNavUrl(url: string): boolean {
 		trimmed.endsWith('/pricing.html') ||
 		trimmed.endsWith('/pricing')
 	);
+}
+
+/** @deprecated Prefer {@link isStoreNavUrl}. */
+export function isPricingNavUrl(url: string): boolean {
+	return matchesPricingNavUrl(url);
 }
 
 /**
@@ -164,7 +168,7 @@ export function ensureStoreNavLink(
 			const t = typeof rec.title === 'string' ? rec.title : '';
 			let u = typeof rec.url === 'string' ? rec.url : typeof rec.href === 'string' ? rec.href : '';
 			if (!t && !u) continue;
-			if (isPricingNavUrl(u)) u = url;
+			if (matchesPricingNavUrl(u)) u = url;
 			list.push({ title: t || title, url: u || url });
 		}
 	}

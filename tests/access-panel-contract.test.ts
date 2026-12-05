@@ -1,6 +1,6 @@
 /**
  * Access contract (no Obsidian runtime):
- * Advanced panel has Access keys capability (toggle + stats → Dashboard);
+ * Advanced panel has Access keys capability (toggle + stats → in-plugin keys modal);
  * protection is page frontmatter only; no legacy password / teaser editors in the sidebar.
  */
 import { describe, it } from 'node:test';
@@ -21,7 +21,7 @@ describe('Access panel contract', () => {
 		const section = read('src/svelte/AccessSection.svelte');
 		assert.match(section, /getAccessKeyStatus/);
 		assert.match(section, /listScopes|CreateScopeModal/);
-		assert.match(section, /dashboardAccessUrl|access_view_dashboard/);
+		assert.match(section, /AccessKeysListModal|access_view_keys/);
 		assert.match(section, /pendingPublish|access_pending_publish/);
 		assert.doesNotMatch(section, /mdf-access-prot/);
 		assert.doesNotMatch(section, /fm\.access/);

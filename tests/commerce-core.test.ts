@@ -139,10 +139,10 @@ describe('commerce config (enable + services.mdfriday)', () => {
 			store: { offers: unknown[]; profile: { displayName: string; avatar: string } };
 		}).store;
 		assert.equal(store.profile.displayName, 'Sun');
-		assert.equal(store.profile.avatar, '/images/me.png');
+		assert.equal(store.profile.avatar, 'images/me.png');
 		assert.equal(store.offers.length, 1);
 		assert.equal((next.author as { name: string; image: string }).name, 'Sun');
-		assert.equal((next.author as { image: string }).image, '/images/me.png');
+		assert.equal((next.author as { image: string }).image, 'images/me.png');
 	});
 });
 

@@ -72,7 +72,7 @@ export class AccessKeyFormModal extends Modal {
 		}
 
 		const scopeWrap = contentEl.createDiv({ cls: 'mdf-access-scope-checks' });
-		scopeWrap.createEl('div', {
+		scopeWrap.createDiv({
 			text: this.t('ui.access_key_field_scopes'),
 			cls: 'setting-item-name',
 		});

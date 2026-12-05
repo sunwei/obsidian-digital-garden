@@ -53,7 +53,8 @@ export function brandPathsFromParams(
 			: null;
 	if (profile) pushBrandPath(out, profile.avatar);
 
-	const offers = Array.isArray(store?.offers) ? store!.offers : [];
+	const rawOffers = store?.offers;
+	const offers = Array.isArray(rawOffers) ? rawOffers : [];
 	for (const raw of offers) {
 		if (!raw || typeof raw !== 'object') continue;
 		pushBrandPath(out, (raw as Record<string, unknown>).imageUrl);

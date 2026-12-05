@@ -28,7 +28,7 @@ Digital Garden is the site product (folder/wiki). Single-note public links live 
 | Icon | `dice-2` |
 | Protocol | `obsidian://mdfriday-garden?event=…` |
 | Client header | `obsidian-garden/<version>` |
-| Engine | `@mdfriday/core` (`^26.11.1` from npm; local: `npm run build:with-core`) |
+| Engine | `@mdfriday/core` (`^26.12.2` from npm; local: `npm run build:with-core`) |
 
 ## Dev
 
