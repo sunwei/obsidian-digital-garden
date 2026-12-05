@@ -91,11 +91,32 @@ export interface SiteComponentHandle {
 // Export view type for dynamic import
 export const FRIDAY_SERVER_VIEW_TYPE = 'MDFriday_Garden';
 
+export type StoreProfileSocial = { id: string; link: string };
+
+/** Local-only storefront profile (stamped into params.mdf.store on publish). */
+export type StoreProfileSettings = {
+	displayName: string;
+	handle: string;
+	bio: string;
+	avatar: string;
+	socials: StoreProfileSocial[];
+};
+
 interface FridaySettings {
 	/** Theme pack download region (fixed default; no Settings UI). */
 	downloadServer: 'global' | 'east';
 	/** Unified MDF_… Key (guest or user). Kind is not encoded in the string. */
 	mdfKey: string | null;
+	/**
+	 * Local personal profile (name, handle, bio, avatar, socials).
+	 * Stored in plugin data.json; stamped into params.mdf.store.profile on publish.
+	 */
+	storeProfile: StoreProfileSettings;
+	/**
+	 * Local product cover paths (offerId → vault-relative path), same contract as logo/avatar.
+	 * Merged into params.mdf.store.offers[].imageUrl on publish when the API omits imageUrl.
+	 */
+	offerImagePaths: Record<string, string>;
 	/**
 	 * Stable id for this Obsidian vault (workspace). Paired with note/folder sourcePath
 	 * on remote projects so the same account can publish identical relative paths from
@@ -157,6 +178,14 @@ interface FridaySettings {
 const DEFAULT_SETTINGS: FridaySettings = {
 	downloadServer: 'global',
 	mdfKey: null,
+	storeProfile: {
+		displayName: '',
+		handle: '',
+		bio: '',
+		avatar: '',
+		socials: [],
+	},
+	offerImagePaths: {},
 	workspaceId: null,
 	mdfKeyEnv: null,
 	mdfKeyKind: null,
@@ -1834,6 +1863,25 @@ export default class FridayPlugin extends Plugin {
 			? [...this.settings.dnsCredentialIndex]
 			: [];
 		this.settings.dnsCredentialSecrets = { ...(this.settings.dnsCredentialSecrets ?? {}) };
+		this.settings.offerImagePaths = { ...(this.settings.offerImagePaths ?? {}) };
+		{
+			const sp = this.settings.storeProfile;
+			this.settings.storeProfile = {
+				displayName: typeof sp?.displayName === 'string' ? sp.displayName : '',
+				handle: typeof sp?.handle === 'string' ? sp.handle : '',
+				bio: typeof sp?.bio === 'string' ? sp.bio : '',
+				avatar: typeof sp?.avatar === 'string' ? sp.avatar : '',
+				socials: Array.isArray(sp?.socials)
+					? sp.socials
+							.filter((s): s is { id: string; link: string } => !!s && typeof s === 'object')
+							.map((s) => ({
+								id: typeof s.id === 'string' ? s.id : '',
+								link: typeof s.link === 'string' ? s.link : '',
+							}))
+							.filter((s) => s.id && s.link)
+					: [],
+			};
+		}
 		// Migrate legacy guest token → mdfKey (one-shot)
 		if (!this.settings.mdfKey && this.settings.cloudflareGuestToken) {
 			this.settings.mdfKey = this.settings.cloudflareGuestToken;

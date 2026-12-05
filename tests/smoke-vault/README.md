@@ -33,23 +33,28 @@ After every code change: re-run `build:smoke`, then in Obsidian **Reload app**.
 3. Trust / enable community plugins if prompted
 4. Confirm **MDFriday Digital Garden** is enabled
 
-**Optional helper:**
+**Open helpers:**
 
 ```bash
-npm run open:smoke-vault
+npm run open:smoke-vault              # open as-is (current data.json)
+npm run open:smoke-vault:personal     # mint staging Personal → seed data.json → open
+npm run open:smoke-vault:guest        # clear Key → Guest path → open
 ```
+
+`:personal` needs sibling `cloudflare/.staging.vars` + wrangler (same as commerce e2e).  
+If Obsidian already has this vault open, **reload the plugin** so it re-reads `data.json`.
 
 ## Smoke steps
 
 1. In the file explorer, right-click the **`Garden`** folder.
 2. Choose **Open in MDFriday Digital Garden** or **Publish with MDFriday Digital Garden**.
 3. Ribbon icon should be a **two-pip die** (`dice-2`); sidebar hover **Garden service**.
-4. First run may silently mint a Guest key (no Turnstile).
+4. Guest open: first publish may silently mint a Guest key. Personal open: Sales / Store / domains unlocked.
 5. Expect:
    - Public URL host: **`share.fsky.top`**
    - Path like `/s/{id}/`
-   - Expiry shown ≈ **7 days** (Guest)
-   - Site tabs still include History; Domain / Subscribe available when plan allows
+   - Guest expiry ≈ **7 days**; Personal has no guest TTL
+   - Site tabs still include History; Domain / Subscribe / Selling when plan allows
 
 ## Notes
 

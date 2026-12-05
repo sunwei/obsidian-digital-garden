@@ -1,6 +1,6 @@
 /**
  * Commerce publish: stub pages are written in the plugin workspace, never into the vault.
- * After a staging publish, /purchase/, /pricing/, and /privacy/ exist; the purchase zone
+ * After a staging publish, /purchase/, /store/, and /privacy/ exist; the purchase zone
  * stays hidden when the account has no offers.
  *
  * Skips when E2E_SKIP=1.
@@ -77,7 +77,7 @@ describe('E2E Garden: commerce publish stubs + pages (staging)', { skip, timeout
 		assert.ok(planned.skip.includes('privacy'));
 		assert.ok(planned.write.includes('purchase'));
 		assert.equal(existsSync(path.join(driver.vaultDir, 'Garden/purchase.md')), false);
-		assert.equal(existsSync(path.join(driver.vaultDir, 'Garden/pricing.md')), false);
+		assert.equal(existsSync(path.join(driver.vaultDir, 'Garden/store.md')), false);
 		assert.equal(readFileSync(path.join(driver.vaultDir, 'Garden/privacy.md'), 'utf8'), privacyBody);
 
 		published = await driver.buildAndPublish(site, { token: guestKey, guest: true }, {
@@ -86,7 +86,7 @@ describe('E2E Garden: commerce publish stubs + pages (staging)', { skip, timeout
 			},
 		});
 		assert.equal(existsSync(path.join(projectPath, 'public', 'purchase.html')), true, 'expected SSG output public/purchase.html');
-		assert.equal(existsSync(path.join(projectPath, 'public', 'pricing.html')), true);
+		assert.equal(existsSync(path.join(projectPath, 'public', 'store.html')), true);
 		assert.equal(existsSync(path.join(projectPath, 'public', 'privacy.html')), true);
 		projectId = published.projectId;
 		assert.ok(published.baseURL.includes('/s/'));
@@ -98,7 +98,7 @@ describe('E2E Garden: commerce publish stubs + pages (staging)', { skip, timeout
 	it('3. published site has the three pages; purchase zone is hidden without offers', async () => {
 		assert.ok(published);
 		const root = published.baseURL.endsWith('/') ? published.baseURL : `${published.baseURL}/`;
-		const pages = ['purchase.html', 'pricing.html', 'privacy.html'];
+		const pages = ['purchase.html', 'store.html', 'privacy.html'];
 		for (const rel of pages) {
 			const res = await fetch(`${root}${rel}`);
 			assert.equal(res.ok, true, `${rel} status ${res.status}`);
@@ -110,6 +110,12 @@ describe('E2E Garden: commerce publish stubs + pages (staging)', { skip, timeout
 			// mdf-purchase-root / no-referrer require the iteration-3 theme pack on staging.
 			if (rel === 'purchase.html' && /mdf-purchase-root/.test(html)) {
 				assert.match(html, /referrer/);
+			}
+			// Store shell (theme pack with store layouts): empty guest catalog — no buy buttons.
+			if (rel === 'store.html') {
+				if (/mdf-store-layout|mdf-store-page|mdf-store-root/.test(html)) {
+					assert.equal(/mdf-store-buy/.test(html), false, 'guest store must not list buy buttons');
+				}
 			}
 		}
 		const home = await fetch(`${root}`);

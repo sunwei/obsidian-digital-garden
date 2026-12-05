@@ -1,0 +1,6 @@
+{{ define "header" }}{{/* intentionally empty — Folio 3-column layout rendered in define "main" */}}{{ end }}
+{{ define "footer" }}{{/* intentionally empty — Folio footer is inside #folio-body */}}{{ end }}
+{{ define "main" }}
+{{- $shell := partial "folio/page-shell-term.html" . -}}
+{{- partial "encrypt-content.html" (dict "Page" . "HTML" $shell) -}}
+{{ end }}

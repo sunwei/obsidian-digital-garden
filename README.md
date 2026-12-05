@@ -45,4 +45,7 @@ npm run build    # production main.js + styles.css
 | `npm run lint` / `lint:ci` | Official Obsidian ESLint (`eslint-plugin-obsidianmd`) |
 | `npm test` | Unit tests |
 | `npm run build:smoke` | Staging build → `tests/smoke-vault` |
+| `npm run open:smoke-vault` | Open smoke vault in Obsidian (as-is) |
+| `npm run open:smoke-vault:personal` | Seed staging Personal key → open smoke vault |
+| `npm run open:smoke-vault:guest` | Clear key → Guest → open smoke vault |
 | `npm run test:e2e:staging` | Headless guest→folder garden E2E against staging |

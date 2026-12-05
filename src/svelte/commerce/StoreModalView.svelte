@@ -3,12 +3,15 @@
 	import { Notice } from 'obsidian';
 	import type FridayPlugin from '../../main';
 	import { getAccessKeySecret } from '../../access/access-service';
+	import { offerImageUrlForApi, userBrandPath } from '../../branding/brand-path';
+	import { pickVaultImage } from '../../branding/pick-vault-image';
 	import {
 		archiveOffer,
 		listOffers,
 		listOrders,
 		runOrderAfterSales,
 		syncOffer,
+		updateOfferCover,
 		type OfferRow,
 		type OrderRow,
 	} from '../../commerce/commerce-service';
@@ -72,6 +75,7 @@
 		tab === 'products' &&
 		selectedOffers.length > 0 &&
 		selectedOffers.every((o) => o.status === 'active');
+	$: canSetCover = tab === 'products' && selectedOffers.length === 1;
 	$: canRetrySync =
 		tab === 'products' &&
 		selectedOffers.length > 0 &&
@@ -231,6 +235,40 @@
 			void reloadOffers();
 			onChanged();
 		}).open();
+	}
+
+	async function setCoverSelected() {
+		if (!canSetCover || busy) return;
+		const offer = selectedOffers[0];
+		if (!offer) return;
+		const picked = await pickVaultImage(plugin.app, {
+			title: t('ui.sales_offer_image'),
+			empty: t('ui.brand_pick_empty'),
+			placeholder: t('ui.brand_pick_placeholder'),
+			noMatch: t('ui.brand_pick_no_match'),
+		});
+		if (!picked) return;
+		if (!userBrandPath(picked)) {
+			new Notice(t('ui.brand_reserved_name'));
+			return;
+		}
+		const imageUrl = offerImageUrlForApi(picked);
+		if (!imageUrl) {
+			new Notice(t('ui.brand_reserved_name'));
+			return;
+		}
+		busy = true;
+		try {
+			await updateOfferCover(plugin, projectId, offer.id, imageUrl, picked);
+			new Notice(t('ui.sales_offer_cover_updated'), 3500);
+			offersLoaded = false;
+			await reloadOffers();
+			onChanged();
+		} catch (e) {
+			new Notice(e instanceof Error ? e.message : String(e), 5000);
+		} finally {
+			busy = false;
+		}
 	}
 
 	async function archiveSelected() {
@@ -417,6 +455,9 @@
 			{#if tab === 'products'}
 				<button type="button" class="mod-cta" disabled={busy || loading} on:click={openCreate}>
 					{t('ui.store_create_product')}
+				</button>
+				<button type="button" disabled={!canSetCover || busy} on:click={() => void setCoverSelected()}>
+					{t('ui.sales_offer_set_cover')}
 				</button>
 				<button type="button" disabled={!canArchive || busy} on:click={() => void archiveSelected()}>
 					{t('ui.store_archive')}

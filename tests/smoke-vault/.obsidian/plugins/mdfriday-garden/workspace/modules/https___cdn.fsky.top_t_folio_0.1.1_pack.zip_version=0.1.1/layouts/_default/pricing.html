@@ -1,0 +1,7 @@
+{{/* Compat: pricing layout aliases store. */}}
+{{ define "header" }}{{ end }}
+{{ define "footer" }}{{ end }}
+{{ define "main" }}
+{{- $shell := partial "folio/page-shell-store.html" . -}}
+{{- partial "encrypt-content.html" (dict "Page" . "HTML" $shell) -}}
+{{ end }}

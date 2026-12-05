@@ -19,7 +19,6 @@
 	import { readAccessEnabled } from "../access/access-service";
 	import { isCommerceEnabled } from "../commerce/commerce-core";
 	import { brandPathForUi, userBrandPath } from "../branding/brand-path";
-	import { pickVaultImage } from "../branding/pick-vault-image";
 	import { resolvePublicBaseUrl, resolveSiteBaseUrl } from "../cloudflare-env";
 	import { DEFAULT_THEME_SLUGS, filterThemesForSelection } from "../utils/theme";
 	import { formatContentExpiry, resolveDisplayExpiresAt } from "../utils/content-expiry";
@@ -1544,27 +1543,22 @@
 		scheduleBrandSave();
 	}
 
-	async function chooseBrandImage(which: 'logo' | 'favicon') {
-		const picked = await pickVaultImage(plugin.app, {
-			title: which === 'logo' ? t('ui.site_logo') : t('ui.site_favicon'),
-			empty: t('ui.brand_pick_empty'),
-			placeholder: t('ui.brand_pick_placeholder'),
-			noMatch: t('ui.brand_pick_no_match'),
-		});
-		if (!picked) return;
-		if (!userBrandPath(picked)) {
+	function validateBrandPick(vaultPath: string): boolean {
+		if (!userBrandPath(vaultPath)) {
 			new Notice(t('ui.brand_reserved_name'));
-			return;
+			return false;
 		}
-		if (which === 'logo') siteLogo = picked;
-		else siteFavicon = picked;
-		await persistSiteFields();
+		return true;
 	}
 
-	async function clearBrandImage(which: 'logo' | 'favicon') {
-		if (which === 'logo') siteLogo = '';
-		else siteFavicon = '';
-		await persistSiteFields({ allowEmptyBrand: true });
+	async function onLogoChange(path: string) {
+		siteLogo = path;
+		await persistSiteFields({ allowEmptyBrand: !path });
+	}
+
+	async function onFaviconChange(path: string) {
+		siteFavicon = path;
+		await persistSiteFields({ allowEmptyBrand: !path });
 	}
 
 	function openThemesCatalog() {
@@ -2824,10 +2818,9 @@
 	onSelectTheme={applyThemeBySlug}
 	onOpenThemesCatalog={openThemesCatalog}
 	onTitleChange={handleTitleChange}
-	onPickLogo={() => chooseBrandImage('logo')}
-	onPickFavicon={() => chooseBrandImage('favicon')}
-	onClearLogo={() => clearBrandImage('logo')}
-	onClearFavicon={() => clearBrandImage('favicon')}
+	onLogoChange={(path) => void onLogoChange(path)}
+	onFaviconChange={(path) => void onFaviconChange(path)}
+	validateBrandPick={validateBrandPick}
 	onNavLinksChange={handleNavLinksChange}
 	onPublish={() => startPublish({ allowGuestBootstrap: true })}
 	onPreview={startPreview}

@@ -11,9 +11,10 @@ Owned by **obsidian-digital-garden**. Does **not** modify `obsidian-publish`.
 | `07-guest-garden-brew` | Staging network (headless) | Same path with catalog **`brew`**: publish → wiki chrome (explorer/search/Beer) → no caps-css template errors |
 | `03-access-headless` | Staging network (headless) | **G2 access MVP**: guest protect folder → publish ciphertext → no plaintext canary → public `session`/`keys` + AES-GCM unlock; wrong key fails. Spec: `arch/encryption-system/garden-access-e2e.md` |
 | `04-access-multiscope-dashboard` | Staging network + Dashboard UI | **G4**: public homepage + independent `docs`/`members` scopes → Dashboard multi-grant key unlocks both; single-scope key cannot cross; revoke re-locks |
-| `05-commerce-publish` | Staging network | Commerce stub pages on publish; purchase zone hidden without offers |
-| `06-commerce-author-reader-journey` | Staging + Creem test (**opt-in**) | **G6** authoritative happy path: Personal → register + catalog scopes → plugin-equivalent Sales setup → publish → reader purchase → Key unlocks docs. Spec: `arch/commerce/12-e2e-author-reader-journey.md` |
-| `08-commerce-setup-before-publish` | Staging + Creem test (**opt-in**) | **G6b** setup-first closed loop: register → POST scopes → Creem/Offer (`offer_not_ready`) → publish → sellable → unlock (no Dashboard required) |
+| `05-commerce-publish` | Staging network | Commerce stub pages on publish; purchase zone hidden without offers; store shell empty without catalog |
+| `06-commerce-author-reader-journey` | Staging + Creem test (**opt-in**) | **G6** authoritative happy path: Personal → register + catalog scopes → plugin-equivalent Sales setup → publish → stamp store catalog → reader purchase (lock page + store.html) → Key unlocks docs. Spec: `arch/commerce/12-e2e-author-reader-journey.md` |
+| `08-commerce-setup-before-publish` | Staging + Creem test (**opt-in**) | **G6b** setup-first closed loop: register → POST scopes → Creem/Offer (`offer_not_ready`) → publish → sellable → store stamp → unlock (no Dashboard required) |
+| `09-commerce-store-themes` | Staging (**opt-in**) | Store page shell across canopy/folio/quartz with synthetic `params.mdf.store` (no Creem) |
 | `ui/02-ui-guest-garden-folder` | **Headed Obsidian UI** (macOS) | Launch real Obsidian → click `Garden` → Publish panel → public URL 200 |
 | `ui/04-ui-commerce-journey` | **Headed Obsidian** + Chromium (**opt-in**) | Share: Publish → Sales → Creem → unlock |
 | `ui/05-ui-commerce-domain-journey` | **Headed Obsidian** + Chromium + DNS (**opt-in**) | Domain: Publish → Automatic Aliyun → DomainPicker → Publish → Sales → unlock on hostname |
@@ -124,6 +125,9 @@ Authoritative end-to-end path for selling access (see `arch/commerce/12-e2e-auth
 Not part of default `test:e2e:staging` (needs Creem test key + Personal bootstrap).
 
 ```bash
+# Store shells across canopy/folio/quartz first (synthetic catalog, no Creem)
+E2E_COMMERCE=1 MDF_E2E_ENV=staging npm run test:e2e:commerce:store-themes:staging
+
 # Share-host full journey (G6 + G6b setup-before-publish)
 E2E_COMMERCE=1 MDF_E2E_ENV=staging npm run test:e2e:commerce:staging
 

@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "family": {
+    "id": "folio",
+    "name": "Folio",
+    "targets": [
+      "folder"
+    ],
+    "defaultVariant": "folio",
+    "engine": {
+      "foundry": ">=26.5.0 <27.0.0",
+      "base": "^2.4.82"
+    }
+  },
+  "variants": [
+    {
+      "id": "folio",
+      "name": "Folio",
+      "default": true,
+      "css": "static/css/variants/folio.css",
+      "tier": "professional",
+      "kinds": [
+        "wiki",
+        "docs",
+        "digital-garden"
+      ],
+      "tags": [
+        "beercss",
+        "wiki",
+        "beer-source",
+        "obsidian-publish",
+        "seed:#5c6bc0"
+      ]
+    }
+  ],
+  "capabilities": {
+    "darkmode": true,
+    "search": true,
+    "i18n": true,
+    "math": true,
+    "mermaid": true,
+    "explorer": true,
+    "graph": true,
+    "clipboard": true,
+    "toc": true,
+    "breadcrumbs": true,
+    "readerMode": true,
+    "subscribe": true,
+    "commerce": true
+  },
+  "capabilityOverrides": {
+    "search": {
+      "variant": "inline",
+      "trigger": "sidebar",
+      "content": true,
+      "cjk": true
+    },
+    "toc": {
+      "variant": "interactive"
+    }
+  },
+  "customParams": {
+    "defaultTheme": "light",
+    "favicon": "favicon.svg",
+    "navLinks": [
+      {
+        "title": "Website",
+        "url": "https://mdfriday.com"
+      },
+      {
+        "title": "Pricing",
+        "url": "https://mdfriday.com/pricing/"
+      },
+      {
+        "title": "Get started",
+        "url": "/get-started/"
+      }
+    ]
+  },
+  "shortcodes": [
+    "callout",
+    "details",
+    "tabs"
+  ],
+  "externalDeps": [],
+  "author": {
+    "id": "mdfriday",
+    "name": "MDFriday",
+    "official": true
+  },
+  "license": "MIT",
+  "pack": {
+    "exclude": [
+      "fixtures/**",
+      "showcase/**",
+      "screenshots/**",
+      "sources/**",
+      "theme-dna.yaml",
+      "*.md",
+      "LICENSE"
+    ]
+  }
+}

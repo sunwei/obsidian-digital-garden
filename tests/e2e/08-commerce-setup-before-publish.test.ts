@@ -238,7 +238,22 @@ ${docsCanary}
 			offer = await getOffer(api, creator.token, projectId, offer.id);
 			assert.equal(offerHasIssue(offer, 'offer_not_ready', 'docs'), false);
 			assert.equal(offer.sellable, true, 'offer should be sellable after publish + sync');
-			console.log(`  published + sellable offer=${offer.id} base=${publicBaseUrl}`);
+
+			// Stamp sellable offers into params.mdf.store for static store.html cards.
+			published = await driver.buildAndPublish(
+				site,
+				{ token: creator.mdfKey, guest: false },
+				{
+					force: true,
+					beforeBuild: async () => {
+						await ensureCommerceStubPages({ projectPath, locale: 'en' });
+					},
+				},
+			);
+			publicBaseUrl = published.baseURL.endsWith('/') ? published.baseURL : `${published.baseURL}/`;
+			const storeHtml = await (await fetch(new URL('store.html', publicBaseUrl).href)).text();
+			assert.match(storeHtml, /mdf-store-buy/, 'store catalog must include buy buttons after stamp');
+			console.log(`  published + sellable + store stamped offer=${offer.id} base=${publicBaseUrl}`);
 		});
 
 		it('4. Reader: buy → Key → unlock docs canary', async () => {

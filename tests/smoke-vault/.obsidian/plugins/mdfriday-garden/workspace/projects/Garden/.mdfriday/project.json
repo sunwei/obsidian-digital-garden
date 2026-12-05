@@ -3,9 +3,51 @@
   "name": "Garden",
   "type": "site",
   "createdAt": 1796027060144,
-  "updatedAt": 1796089860042,
+  "updatedAt": 1796454387000,
   "workspaceId": "workspace-1794010692366-bfb665aeb",
   "buildHistory": [
+    {
+      "timestamp": 1796454377146,
+      "type": "build",
+      "success": true,
+      "duration": 359
+    },
+    {
+      "timestamp": 1796453976629,
+      "type": "build",
+      "success": true,
+      "duration": 463
+    },
+    {
+      "timestamp": 1796453735048,
+      "type": "build",
+      "success": true,
+      "duration": 314
+    },
+    {
+      "timestamp": 1796453656061,
+      "type": "build",
+      "success": true,
+      "duration": 315
+    },
+    {
+      "timestamp": 1796453354467,
+      "type": "build",
+      "success": true,
+      "duration": 555
+    },
+    {
+      "timestamp": 1796452248717,
+      "type": "build",
+      "success": true,
+      "duration": 473
+    },
+    {
+      "timestamp": 1796451613372,
+      "type": "build",
+      "success": true,
+      "duration": 474
+    },
     {
       "timestamp": 1796089854042,
       "type": "build",
@@ -38,11 +80,18 @@
       "weight": 0
     }
   ],
+  "baseURLStructure": {
+    "baseURL": "/s/jyaHqX/",
+    "createdAt": 1796454377509,
+    "pathParts": [
+      "s",
+      "jyaHqX"
+    ]
+  },
   "cloudflare": {
-    "cloudflareProjectId": "p_e6df1aae7b9e9dc3014e4dd501565b60",
-    "hostingMode": "custom",
-    "boundAt": 1796027071570,
-    "siteId": "KfLRbJ",
-    "publicBaseUrl": "https://abc.yimi.pro/"
+    "cloudflareProjectId": "p_05062fcabcec173903fa21a6d4ee5580",
+    "hostingMode": "share",
+    "boundAt": 1796449265293,
+    "siteId": "jyaHqX"
   }
 }

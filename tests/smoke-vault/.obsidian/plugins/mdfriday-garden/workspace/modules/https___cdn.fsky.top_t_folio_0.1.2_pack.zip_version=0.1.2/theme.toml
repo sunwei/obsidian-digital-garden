@@ -1,0 +1,15 @@
+name        = "Folio"
+description = "Obsidian Publish–inspired wiki three-column layout on BeerCSS — ThemePreset seeds"
+license     = "MIT"
+homepage    = "https://github.com/mdfriday"
+tags        = ["wiki", "beercss", "obsidian-publish", "knowledge-base", "dark-mode"]
+features    = ["wikilink", "dark-mode", "responsive", "toc", "breadcrumbs", "search", "explorer", "graph"]
+min_version = "0.1.0"
+
+[author]
+    name     = "MDFriday Team"
+    homepage = "https://github.com/mdfriday"
+
+[module]
+  [[module.imports]]
+    path = "https://cdn.fsky.top/t/base/2.4.82/pack.zip?version=2.4.82"

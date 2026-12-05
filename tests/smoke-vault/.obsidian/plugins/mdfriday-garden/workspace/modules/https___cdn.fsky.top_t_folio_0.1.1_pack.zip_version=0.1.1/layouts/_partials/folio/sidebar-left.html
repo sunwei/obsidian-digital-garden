@@ -1,0 +1,40 @@
+{{/* Publish-like left rail:
+     title → search+tools (one row) → file tree (fills middle, no "Explorer" label) → navLinks (bottom). */}}
+{{- partial "folio/page-title.html" . -}}
+<div class="flex-component folio-chrome-row">
+    {{- $page := . -}}
+    {{- with .Site.Params.search -}}
+    {{- if .enable -}}
+    <div class="folio-chrome-row__search">
+        {{- partial "folio/search.html" $page -}}
+    </div>
+    {{- end -}}
+    {{- end -}}
+    <div class="folio-chrome-row__tools">
+        <div class="folio-chrome-row__tool">
+            {{- partial "folio/darkmode.html" . -}}
+        </div>
+        {{- if not (or (in .RelPermalink "/tags/") (in .RelPermalink "/categories/")) -}}
+        {{- if .Site.Params.readerMode -}}
+        <div class="folio-chrome-row__tool">
+            {{- partial "folio/readermode.html" . -}}
+        </div>
+        {{- end -}}
+        {{- end -}}
+        <div class="folio-chrome-row__tool">
+            {{- partial "folio/theme-preset.html" . -}}
+        </div>
+    </div>
+</div>
+{{- if .Site.Params.explorer -}}
+{{- partial "folio/explorer.html" . -}}
+{{- end -}}
+{{- with .Site.Params.navLinks -}}
+<nav class="folio-site-nav" aria-label="Site">
+	{{- range . -}}
+	{{- $href := .url | default .href | default "#" -}}
+	{{- $abs := or (hasPrefix $href "http://") (hasPrefix $href "https://") -}}
+	<a class="folio-site-nav__link" href="{{ if $abs }}{{ $href }}{{ else }}{{ $href | relURL }}{{ end }}">{{ .title | default .name }}</a>
+	{{- end -}}
+</nav>
+{{- end -}}

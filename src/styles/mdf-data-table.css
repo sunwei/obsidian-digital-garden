@@ -155,12 +155,32 @@
 .modal.mdf-data-table-modal.mdf-projects-modal,
 .modal.mdf-data-table-modal.mdf-domains-modal,
 .modal.mdf-data-table-modal.mdf-credentials-modal,
-.modal.mdf-data-table-modal.mdf-payments-modal {
+.modal.mdf-data-table-modal.mdf-payments-modal,
+.modal.mdf-data-table-modal.mdf-profile-modal {
 	width: min(880px, 94vw);
+}
+
+.modal.mdf-data-table-modal.mdf-profile-modal {
+	width: min(520px, 92vw);
+	max-height: min(88vh, 820px);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
 }
 
 .modal.mdf-data-table-modal .modal-content {
 	padding-top: 8px;
+}
+
+/* Single scroller for Profile — avoid nested body overflow creating a second bar. */
+.modal.mdf-data-table-modal.mdf-profile-modal .modal-content {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	padding: 12px 16px 20px;
+	/* Space so input focus/hover rings are not clipped at the edges. */
+	scrollbar-gutter: stable;
 }
 
 .modal.mdf-data-table-modal .modal-title {

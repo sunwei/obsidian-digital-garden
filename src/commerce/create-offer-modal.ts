@@ -1,10 +1,14 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type FridayPlugin from '../main';
+import { offerImageUrlForApi, userBrandPath } from '../branding/brand-path';
+import { pickVaultImage, vaultImageSrc } from '../branding/pick-vault-image';
 import { createOffer, listOfferScopeChoices } from './commerce-service';
 
 export class CreateOfferModal extends Modal {
 	private name = '';
 	private summary = '';
+	/** Vault-relative path from pick (same as logo / favicon / avatar). */
+	private imagePath = '';
 	private amount = '9.99';
 	private currency = 'USD';
 	private billing: 'one_time' | 'recurring' = 'one_time';
@@ -14,6 +18,7 @@ export class CreateOfferModal extends Modal {
 	private scopes: Array<{ slug: string; name: string }> = [];
 	private busy = false;
 	private scopeEl: HTMLElement | null = null;
+	private imageEl: HTMLElement | null = null;
 
 	constructor(
 		app: App,
@@ -57,6 +62,9 @@ export class CreateOfferModal extends Modal {
 			});
 		});
 
+		this.imageEl = contentEl.createDiv({ cls: 'mdf-offer-image-field' });
+		this.paintImageField();
+
 		this.scopeEl = contentEl.createDiv({ cls: 'mdf-offer-scopes' });
 		this.paintScopes();
 
@@ -96,6 +104,64 @@ export class CreateOfferModal extends Modal {
 		new Setting(contentEl).addButton((btn) => {
 			btn.setButtonText(this.t('ui.sales_offer_create_submit')).setCta().onClick(() => void this.submit());
 		});
+	}
+
+	private imagePreviewSrc(): string {
+		const raw = (this.imagePath || '').trim();
+		if (!raw) return '';
+		if (/^https?:\/\//i.test(raw) || raw.startsWith('data:')) return raw;
+		return vaultImageSrc(this.app, raw.replace(/^\/+/, '')) || '';
+	}
+
+	private paintImageField(): void {
+		if (!this.imageEl) return;
+		this.imageEl.empty();
+
+		const setting = new Setting(this.imageEl)
+			.setName(this.t('ui.sales_offer_image'))
+			.setDesc(this.t('ui.sales_offer_image_desc'));
+
+		const preview = setting.controlEl.createEl('button', {
+			cls: 'mdf-offer-image-preview' + (this.imagePreviewSrc() ? '' : ' is-empty'),
+			attr: { type: 'button', 'aria-label': this.t('ui.sales_offer_image') },
+		});
+		const src = this.imagePreviewSrc();
+		if (src) {
+			preview.createEl('img', { attr: { src, alt: '' } });
+		}
+		preview.addEventListener('click', () => void this.pickImage());
+
+		setting.addButton((btn) => {
+			btn.setButtonText(this.t('ui.brand_choose')).onClick(() => void this.pickImage());
+		});
+		if (this.imagePath) {
+			setting.descEl.createDiv({
+				text: this.imagePath,
+				cls: 'mdf-offer-image-path',
+			});
+			setting.addButton((btn) => {
+				btn.setButtonText(this.t('ui.brand_clear')).onClick(() => {
+					this.imagePath = '';
+					this.paintImageField();
+				});
+			});
+		}
+	}
+
+	private async pickImage(): Promise<void> {
+		const picked = await pickVaultImage(this.app, {
+			title: this.t('ui.sales_offer_image'),
+			empty: this.t('ui.brand_pick_empty'),
+			placeholder: this.t('ui.brand_pick_placeholder'),
+			noMatch: this.t('ui.brand_pick_no_match'),
+		});
+		if (!picked) return;
+		if (!userBrandPath(picked)) {
+			new Notice(this.t('ui.brand_reserved_name'));
+			return;
+		}
+		this.imagePath = picked;
+		this.paintImageField();
 	}
 
 	private paintScopes(): void {
@@ -156,6 +222,7 @@ export class CreateOfferModal extends Modal {
 			const result = await createOffer(this.plugin, this.projectName, {
 				name: this.name,
 				summary: this.summary,
+				imageUrl: offerImageUrlForApi(this.imagePath),
 				grants,
 				prices: [
 					{

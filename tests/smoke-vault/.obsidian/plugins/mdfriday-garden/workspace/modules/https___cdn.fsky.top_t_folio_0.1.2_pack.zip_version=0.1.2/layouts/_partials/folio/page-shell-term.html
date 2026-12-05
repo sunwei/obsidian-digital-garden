@@ -1,0 +1,48 @@
+{{- /* Folio term — sliding-windows center (Publish). */ -}}
+<div class="folio-shell">
+    <div id="folio-body">
+        <aside class="sidebar left">
+            {{- partial "folio/sidebar-left.html" . -}}
+        </aside>
+        <div class="center folio-center">
+            <div class="folio-render-container" data-folio-sliding>
+                <div class="folio-render-inner">
+                    <div class="folio-pane" data-folio-pane data-folio-url="{{ .RelPermalink }}" data-folio-title="{{ .Title }}">
+                        <div class="folio-pane-view">
+                            <div class="page-header">
+                                <div class="popover-hint">
+                                    {{- partial "folio/breadcrumbs.html" . -}}
+                                </div>
+                            </div>
+                            <article class="popover-hint">
+                                {{- $count := len .Pages -}}
+                                <header class="article-header">
+                                    <h1 class="article-title">{{ .Title }}</h1>
+                                    <p class="taxonomy-description">
+                                        {{- if eq $count 1 -}}
+                                        1 item tagged with #{{ .Title }}
+                                        {{- else -}}
+                                        {{ $count }} items tagged with #{{ .Title }}
+                                        {{- end -}}
+                                    </p>
+                                </header>
+                                {{- partial "components/page-list.html" . -}}
+                                {{- partial "subscribe.html" (dict "Page" . "variant" "compact" "placement" "term") -}}
+                            </article>
+                            {{- partial "folio/footer-content.html" . -}}
+                        </div>
+                        <div class="folio-extra-title">
+                            <span class="folio-extra-title-text">{{ .Title }}</span>
+                            <button type="button" class="folio-pane-close" aria-label="Close page">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <aside class="sidebar right">
+            {{- partial "folio/sidebar-right.html" . -}}
+        </aside>
+    </div>
+</div>

@@ -1,0 +1,31 @@
+{{- /* Storefront profile header — BeerCSS tokens, store.fan stack feel. */ -}}
+{{- $store := mdfStore -}}
+{{- $profile := $store.profile -}}
+{{- if $profile -}}
+<header class="mdf-store-profile">
+  {{- with $profile.avatar -}}
+  <img class="mdf-store-profile__avatar" src="{{ partial "resolve-asset" . }}" alt="{{ $profile.displayName | default $profile.handle }}" width="96" height="96" loading="lazy" />
+  {{- end -}}
+  {{- with $profile.displayName -}}
+  <h1 class="mdf-store-profile__name">{{ . }}</h1>
+  {{- else -}}
+  <h1 class="mdf-store-profile__name">{{ $.Title | default (i18n "commerce.store.title") }}</h1>
+  {{- end -}}
+  {{- with $profile.handle -}}
+  <p class="mdf-store-profile__handle">@{{ . }}</p>
+  {{- end -}}
+  {{- with $profile.bio -}}
+  <p class="mdf-store-profile__bio">{{ . }}</p>
+  {{- end -}}
+  {{- with $profile.socials -}}
+  <div class="mdf-store-profile__socials">
+    {{- partial "social-icons.html" . -}}
+  </div>
+  {{- end -}}
+</header>
+{{- else -}}
+<header class="mdf-store-profile mdf-store-profile--minimal">
+  <h1 class="mdf-store-profile__name">{{ $.Title | default (i18n "commerce.store.title") }}</h1>
+  <p class="mdf-store-profile__bio">{{ i18n "commerce.store.lead" | default "Products from this site." }}</p>
+</header>
+{{- end -}}

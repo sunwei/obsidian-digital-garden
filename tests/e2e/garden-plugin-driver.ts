@@ -12,9 +12,50 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+	applyStoreCatalogToParams,
+	ensureStoreNavLink,
+	type StoreOfferSnap,
+} from '../../src/commerce/commerce-core.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type CoreEngine = any;
+
+/** Mirror plugin fetchStoreOfferSnapshot / parseStoreOfferSnap for headless e2e. */
+function parseStoreOfferSnap(raw: unknown): StoreOfferSnap | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const o = raw as Record<string, unknown>;
+	const id = String(o.id ?? '').trim();
+	if (!id || o.status === 'archived' || o.sellable !== true) return null;
+	const pricesRaw = Array.isArray(o.prices) ? o.prices : [];
+	const prices = pricesRaw
+		.filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
+		.filter((p) => p.status !== 'archived')
+		.map((p) => {
+			const amount =
+				p.amount && typeof p.amount === 'object'
+					? (p.amount as { amountMinor?: number; currency?: string })
+					: {};
+			return {
+				id: String(p.id ?? '').trim(),
+				billing: String(p.billing ?? 'one_time'),
+				interval:
+					typeof p.interval === 'string' && p.interval !== 'none' ? p.interval : null,
+				amountMinor: typeof amount.amountMinor === 'number' ? amount.amountMinor : 0,
+				currency: typeof amount.currency === 'string' ? amount.currency : 'USD',
+			};
+		})
+		.filter((p) => p.id);
+	if (prices.length === 0) return null;
+	return {
+		id,
+		name: String(o.name ?? 'Offer'),
+		summary: typeof o.summary === 'string' ? o.summary : '',
+		imageUrl: typeof o.imageUrl === 'string' && o.imageUrl.trim() ? o.imageUrl.trim() : null,
+		prices,
+		entryPath: typeof o.entryPath === 'string' ? o.entryPath : null,
+	};
+}
 
 export interface CatalogEntry {
 	slug: string;
@@ -338,7 +379,7 @@ export class GardenPluginDriver {
 
 	/**
 	 * Mirror plugin syncCommerceOnPublish: stamp commerce.enable + services.mdfriday
-	 * + params.mdf.hosting (no params.commerce).
+	 * + params.mdf.hosting + params.mdf.store (profile/offers) (no params.commerce).
 	 */
 	private async stampCommerceParams(
 		projectName: string,
@@ -347,7 +388,7 @@ export class GardenPluginDriver {
 		try {
 			const cfgRes = await this.projectConfig.list(this.workspaceDir, projectName);
 			const config = (cfgRes?.data ?? cfgRes ?? {}) as Record<string, unknown>;
-			const current =
+			let current =
 				config.params && typeof config.params === 'object'
 					? { ...(config.params as Record<string, unknown>) }
 					: {};
@@ -364,6 +405,7 @@ export class GardenPluginDriver {
 					? { ...(config.services as Record<string, unknown>) }
 					: {};
 
+			let commerceEnabled = false;
 			if (!opts.guest) {
 				try {
 					const res = await fetch(
@@ -391,11 +433,56 @@ export class GardenPluginDriver {
 								services,
 							);
 							if (!setServices.success) throw new Error(`set services: ${setServices.error}`);
+							commerceEnabled = true;
 						}
 					}
 				} catch {
 					/* keep last connection */
 				}
+			}
+
+			if (commerceEnabled) {
+				const navLinks = Array.isArray(current.navLinks)
+					? (current.navLinks as Array<{ title?: string; url?: string }>)
+					: [];
+				current.navLinks = ensureStoreNavLink(navLinks, 'Store');
+
+				let offers: StoreOfferSnap[] = [];
+				try {
+					const offersRes = await fetch(
+						`${this.opts.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(opts.projectId)}/offers?status=active`,
+						{ headers: { authorization: `Bearer ${opts.token}`, accept: 'application/json' } },
+					);
+					if (offersRes.ok) {
+						const body = (await offersRes.json()) as Record<string, unknown>;
+						const raw = Array.isArray(body.offers)
+							? body.offers
+							: Array.isArray(body.items)
+								? body.items
+								: [];
+						offers = raw
+							.map(parseStoreOfferSnap)
+							.filter((o): o is StoreOfferSnap => !!o);
+					}
+				} catch {
+					/* empty catalog */
+				}
+
+				const profileName =
+					typeof process.env.E2E_STORE_PROFILE_NAME === 'string' &&
+					process.env.E2E_STORE_PROFILE_NAME.trim()
+						? process.env.E2E_STORE_PROFILE_NAME.trim()
+						: 'MDFriday Store';
+				current = applyStoreCatalogToParams(current, {
+					profile: {
+						displayName: profileName,
+						handle: 'mdfriday',
+						bio: 'E2E store profile',
+						avatar: '',
+						socials: [],
+					},
+					offers,
+				});
 			}
 
 			const set = await this.projectConfig.set(this.workspaceDir, projectName, 'params', current);

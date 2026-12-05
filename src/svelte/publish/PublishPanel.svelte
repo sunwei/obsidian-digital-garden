@@ -3,13 +3,13 @@
 	import type { SelectionKind } from '../../types/publish-config';
 	import type { CatalogEntry } from '../../theme/types';
 	import { TFolder } from 'obsidian';
-	import { vaultImageSrc } from '../../branding/pick-vault-image';
 	import DomainPicker from './DomainPicker.svelte';
 	import type { DomainSelectionInfo } from '../../settings/domains/domain-view';
 	import SubscribeSection from '../SubscribeSection.svelte';
 	import SalesSection from '../SalesSection.svelte';
 	import AccessSection from '../AccessSection.svelte';
 	import HistorySection from '../HistorySection.svelte';
+	import VaultImageField from '../ui/VaultImageField.svelte';
 	import { filterThemesForSelection } from '../../utils/theme';
 	import { resolveSiteBaseUrl } from '../../cloudflare-env';
 	import { onDestroy, onMount } from 'svelte';
@@ -85,14 +85,12 @@
 	export let onSelectTheme: (slug: string) => void;
 	export let onOpenThemesCatalog: () => void;
 	export let onTitleChange: (value: string) => void;
-	export let onPickLogo: () => void;
-	export let onPickFavicon: () => void;
-	export let onClearLogo: () => void;
-	export let onClearFavicon: () => void;
+	/** Set vault-relative path, or empty string to clear. */
+	export let onLogoChange: (path: string) => void;
+	export let onFaviconChange: (path: string) => void;
+	/** Optional: reject reserved theme-default paths after pick. */
+	export let validateBrandPick: ((vaultPath: string) => boolean) | null = null;
 	export let onNavLinksChange: (links: Array<{ title: string; url: string }>) => void;
-
-	$: logoPreview = siteLogo ? vaultImageSrc(plugin.app, siteLogo) : '';
-	$: faviconPreview = siteFavicon ? vaultImageSrc(plugin.app, siteFavicon) : '';
 
 	function updateNavLink(index: number, field: 'title' | 'url', value: string) {
 		const next = siteNavLinks.map((link, i) =>
@@ -931,62 +929,36 @@
 								<div class="adv-block-body">
 									<div class="adv-brand-grid">
 										<div class="adv-brand-col">
-											<div class="field-label">{t('ui.site_logo')}</div>
-											<div class="adv-brand-row">
-												<button
-													type="button"
-													class="brand-frame"
-													class:is-empty={!siteLogo}
-													aria-label={t('ui.site_logo')}
-													on:click={onPickLogo}
-												>
-													{#if logoPreview}
-														<img src={logoPreview} alt="" />
-													{:else}
-														<span class="brand-placeholder" aria-hidden="true"></span>
-													{/if}
-												</button>
-												<div class="adv-brand-actions">
-													<button type="button" class="adv-upload-btn" on:click={onPickLogo}>
-														<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 11V3M5 5.5 8 2.5 11 5.5"/><path d="M2.5 11v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/></svg>
-														{t('ui.adv_brand_upload')}
-													</button>
-													<p class="helper adv-brand-hint">{t('ui.adv_logo_size_hint')}</p>
-													{#if siteLogo}
-														<div class="brand-path">{siteLogo}</div>
-														<button type="button" class="brand-clear" on:click={onClearLogo}>{t('ui.brand_clear')}</button>
-													{/if}
-												</div>
-											</div>
+											<VaultImageField
+												app={plugin.app}
+												label={t('ui.site_logo')}
+												value={siteLogo}
+												size="md"
+												sizeHint={t('ui.adv_logo_size_hint')}
+												chooseLabel={t('ui.adv_brand_upload')}
+												clearLabel={t('ui.brand_clear')}
+												pickEmpty={t('ui.brand_pick_empty')}
+												pickPlaceholder={t('ui.brand_pick_placeholder')}
+												pickNoMatch={t('ui.brand_pick_no_match')}
+												validatePick={validateBrandPick}
+												onChange={onLogoChange}
+											/>
 										</div>
 										<div class="adv-brand-col">
-											<div class="field-label">{t('ui.site_favicon')}</div>
-											<div class="adv-brand-row">
-												<button
-													type="button"
-													class="brand-frame brand-frame--sm"
-													class:is-empty={!siteFavicon}
-													aria-label={t('ui.site_favicon')}
-													on:click={onPickFavicon}
-												>
-													{#if faviconPreview}
-														<img src={faviconPreview} alt="" />
-													{:else}
-														<span class="brand-placeholder" aria-hidden="true"></span>
-													{/if}
-												</button>
-												<div class="adv-brand-actions">
-													<button type="button" class="adv-upload-btn" on:click={onPickFavicon}>
-														<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 11V3M5 5.5 8 2.5 11 5.5"/><path d="M2.5 11v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/></svg>
-														{t('ui.adv_brand_upload')}
-													</button>
-													<p class="helper adv-brand-hint">{t('ui.adv_favicon_size_hint')}</p>
-													{#if siteFavicon}
-														<div class="brand-path">{siteFavicon}</div>
-														<button type="button" class="brand-clear" on:click={onClearFavicon}>{t('ui.brand_clear')}</button>
-													{/if}
-												</div>
-											</div>
+											<VaultImageField
+												app={plugin.app}
+												label={t('ui.site_favicon')}
+												value={siteFavicon}
+												size="sm"
+												sizeHint={t('ui.adv_favicon_size_hint')}
+												chooseLabel={t('ui.adv_brand_upload')}
+												clearLabel={t('ui.brand_clear')}
+												pickEmpty={t('ui.brand_pick_empty')}
+												pickPlaceholder={t('ui.brand_pick_placeholder')}
+												pickNoMatch={t('ui.brand_pick_no_match')}
+												validatePick={validateBrandPick}
+												onChange={onFaviconChange}
+											/>
 										</div>
 									</div>
 									<p class="helper">{t('ui.brand_helper')}</p>

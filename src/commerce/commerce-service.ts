@@ -8,13 +8,17 @@ import { resolveApiBaseUrl, resolveSiteBaseUrl } from '../cloudflare-env';
 import {
 	applyCommerceConfig,
 	applyHostingParams,
+	applyStoreCatalogToParams,
 	isCommerceEnabled,
 	isCommerceSiteParams,
 	isZhLocale,
 	mdfridayService,
 	salesStatusFromOverview,
+	storeProfileForStamp,
 	type MDFridayService,
 	type SalesStatusLine,
+	type StoreOfferSnap,
+	type StoreCatalogSnap,
 } from './commerce-core';
 import { ensureProjectRegistered, listScopes } from '../access/access-service';
 import {
@@ -87,6 +91,8 @@ export type CommerceSetup = {
 export type CreateOfferInput = {
 	name: string;
 	summary?: string;
+	/** Optional cover image (https:// or site-relative /path). */
+	imageUrl?: string | null;
 	grants: Array<{ scope: string }>;
 	prices: Array<{
 		billing: 'one_time' | 'recurring';
@@ -342,6 +348,7 @@ export type OfferRow = {
 	id: string;
 	name: string;
 	summary?: string | null;
+	imageUrl?: string | null;
 	status: string;
 	sellable: boolean;
 	grantsSummary: string[];
@@ -419,12 +426,80 @@ function parseOfferRow(raw: unknown): OfferRow | null {
 		id,
 		name: String(o.name ?? 'Offer'),
 		summary: typeof o.summary === 'string' ? o.summary : null,
+		imageUrl: readOfferImageUrl(o),
 		status: String(o.status ?? 'active'),
 		sellable: o.sellable === true,
 		grantsSummary,
 		pricesLabel: pricesLabel || '—',
 		syncFailed,
 	};
+}
+
+function parseStoreOfferSnap(raw: unknown): StoreOfferSnap | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const o = raw as Record<string, unknown>;
+	const id = String(o.id ?? '').trim();
+	if (!id) return null;
+	if (o.status === 'archived') return null;
+	if (o.sellable !== true) return null;
+	const pricesRaw = Array.isArray(o.prices) ? o.prices : [];
+	const prices = pricesRaw
+		.filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
+		.filter((p) => p.status !== 'archived')
+		.map((p) => {
+			const amount =
+				p.amount && typeof p.amount === 'object'
+					? (p.amount as { amountMinor?: number; currency?: string })
+					: {};
+			return {
+				id: String(p.id ?? '').trim(),
+				billing: String(p.billing ?? 'one_time'),
+				interval:
+					typeof p.interval === 'string' && p.interval !== 'none' ? p.interval : null,
+				amountMinor: typeof amount.amountMinor === 'number' ? amount.amountMinor : 0,
+				currency: typeof amount.currency === 'string' ? amount.currency : 'USD',
+			};
+		})
+		.filter((p) => p.id);
+	if (prices.length === 0) return null;
+	return {
+		id,
+		name: String(o.name ?? 'Offer'),
+		summary: typeof o.summary === 'string' ? o.summary : '',
+		imageUrl: readOfferImageUrl(o),
+		prices,
+		entryPath: typeof o.entryPath === 'string' ? o.entryPath : null,
+	};
+}
+
+function readOfferImageUrl(o: Record<string, unknown>): string | null {
+	for (const key of ['imageUrl', 'image_url'] as const) {
+		const v = o[key];
+		if (typeof v === 'string' && v.trim()) return v.trim();
+	}
+	return null;
+}
+
+/** Auth-list sellable offers for build-time store snapshot. */
+export async function fetchStoreOfferSnapshot(
+	plugin: FridayPlugin,
+	projectId: string,
+): Promise<StoreOfferSnap[]> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') return [];
+	const r = await apiJson(
+		plugin,
+		auth.token,
+		'GET',
+		`/v1/projects/${encodeURIComponent(projectId)}/offers?status=active`,
+	);
+	if (r.status !== 200 || !r.json) return [];
+	const raw = Array.isArray(r.json.offers)
+		? r.json.offers
+		: Array.isArray(r.json.items)
+			? r.json.items
+			: [];
+	return raw.map(parseStoreOfferSnap).filter((o): o is StoreOfferSnap => !!o);
 }
 
 function parseOrderRow(raw: unknown): OrderRow | null {
@@ -557,6 +632,43 @@ export async function runOrderAfterSales(
 	if (r.status < 200 || r.status >= 300) throw new Error(r.errorMessage || `HTTP ${r.status}`);
 }
 
+/** Remember vault-relative cover locally (same as logo/avatar paths). */
+export async function rememberOfferImagePath(
+	plugin: FridayPlugin,
+	offerId: string,
+	vaultPath: string | null,
+): Promise<void> {
+	const id = offerId.trim();
+	if (!id) return;
+	const map = { ...(plugin.settings.offerImagePaths ?? {}) };
+	const rel = vaultPath?.trim().replace(/^\/+/, '') || '';
+	if (rel) map[id] = rel;
+	else delete map[id];
+	plugin.settings.offerImagePaths = map;
+	await plugin.saveSettings();
+}
+
+/** PATCH offer cover image (vault path or https). Also caches the vault path locally for stamp. */
+export async function updateOfferCover(
+	plugin: FridayPlugin,
+	projectId: string,
+	offerId: string,
+	imageUrl: string | null,
+	vaultPath?: string | null,
+): Promise<void> {
+	const auth = await userToken(plugin);
+	if (!auth || auth.kind === 'guest') throw new Error(tr(plugin, 'ui.adv_sales_guest_hint'));
+	const r = await apiJson(
+		plugin,
+		auth.token,
+		'PATCH',
+		`/v1/projects/${encodeURIComponent(projectId)}/offers/${encodeURIComponent(offerId)}`,
+		{ imageUrl },
+	);
+	if (r.status < 200 || r.status >= 300) throw new Error(r.errorMessage || `HTTP ${r.status}`);
+	await rememberOfferImagePath(plugin, offerId, vaultPath ?? imageUrl);
+}
+
 export async function createOffer(
 	plugin: FridayPlugin,
 	projectName: string,
@@ -592,6 +704,9 @@ export async function createOffer(
 			);
 		} catch {
 			/* listing sync is best-effort; offer already exists */
+		}
+		if (input.imageUrl) {
+			await rememberOfferImagePath(plugin, id, input.imageUrl);
 		}
 	}
 	return { ok: true, id };
@@ -661,13 +776,33 @@ export async function syncCommerceOnPublish(
 			typeof plugin.i18n?.getCurrentLanguage === 'function'
 				? plugin.i18n.getCurrentLanguage()
 				: '';
-		const pricingNavTitle = isZhLocale(lang) ? '价格' : 'Pricing';
+		const storeNavTitle = isZhLocale(lang) ? '商店' : 'Store';
 		const enable = isCommerceEnabled(config);
 		const next = applyCommerceConfig({ ...config, params: hostedParams }, shell, failed, {
-			pricingNavTitle,
+			storeNavTitle,
 			enable,
 		});
-		await ctx.saveConfig(ctx.projectName, 'params', next.params);
+
+		let stampedParams = next.params;
+		if (enable && !failed) {
+			const profile = storeProfileForStamp(plugin.settings.storeProfile);
+			let offers: StoreOfferSnap[] = [];
+			try {
+				offers = await fetchStoreOfferSnapshot(plugin, ctx.projectId);
+			} catch (e) {
+				console.warn('[commerce] store offer snapshot failed', e);
+			}
+			const localCovers = plugin.settings.offerImagePaths ?? {};
+			offers = offers.map((o) => {
+				if (o.imageUrl) return o;
+				const local = localCovers[o.id];
+				return local ? { ...o, imageUrl: local } : o;
+			});
+			const catalog: StoreCatalogSnap = { profile, offers };
+			stampedParams = applyStoreCatalogToParams(stampedParams, catalog);
+		}
+
+		await ctx.saveConfig(ctx.projectName, 'params', stampedParams);
 		await ctx.saveConfig(ctx.projectName, 'commerce', next.commerce);
 		await ctx.saveConfig(ctx.projectName, 'services', next.services);
 		if (enable && failed) new Notice(tr(plugin, 'ui.commerce_sync_failed'));

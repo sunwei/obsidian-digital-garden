@@ -1,5 +1,5 @@
 {
-  "baseURL": "/",
+  "baseURL": "/s/jyaHqX/",
   "title": "Garden",
   "contentDir": "content",
   "publishDir": "public",
@@ -11,7 +11,7 @@
   "module": {
     "imports": [
       {
-        "path": "https://cdn.fsky.top/t/canopy/0.1.0/pack.zip?version=0.1.0"
+        "path": "https://cdn.fsky.top/t/folio/0.1.2/pack.zip?version=0.1.2"
       }
     ]
   },
@@ -19,12 +19,128 @@
     "useInternalRenderer": true
   },
   "params": {
+    "search": {
+      "enable": true,
+      "variant": "inline",
+      "trigger": "sidebar",
+      "content": true,
+      "cjk": true
+    },
+    "explorer": true,
+    "graph": true,
+    "clipboard": true,
+    "toc": {
+      "variant": "interactive"
+    },
+    "breadcrumbs": true,
+    "readerMode": true,
+    "defaultTheme": "light",
+    "favicon": "Garden/images/me.png",
     "password": "",
-    "logo": "",
-    "favicon": "",
-    "navLinks": [],
-    "access": {
-      "enabled": true
+    "logo": "Garden/images/me.png",
+    "navLinks": [
+      {
+        "title": "Store",
+        "url": "/store.html"
+      }
+    ],
+    "lastPublishUrl": "https://share.fsky.top/s/jyaHqX/",
+    "subscribe": {
+      "enabled": true,
+      "title": "",
+      "description": "",
+      "project": "p_05062fcabcec173903fa21a6d4ee5580",
+      "endpoint": "https://api.fsky.top/v1/public/subscribe",
+      "v": 1,
+      "synced": true,
+      "syncedproject": "p_05062fcabcec173903fa21a6d4ee5580"
+    },
+    "mdfriday": {
+      "family": "folio",
+      "variant": "folio",
+      "version": "0.1.2",
+      "userStatic": {
+        "Garden/images/me.png": true,
+        "Garden/images/dg-history.svg": true
+      }
+    },
+    "mdf": {
+      "hosting": "share",
+      "store": {
+        "profile": {
+          "displayName": "Sun Wei",
+          "handle": "",
+          "bio": "Quick about me",
+          "avatar": "Garden/images/me.png",
+          "socials": [
+            {
+              "id": "website",
+              "link": "https://sunwei.xyz"
+            },
+            {
+              "id": "github",
+              "link": "https://github.com/sunwei"
+            },
+            {
+              "id": "twitter",
+              "link": "https://x.com/sunwei"
+            }
+          ]
+        },
+        "offers": [
+          {
+            "id": "off_f13e779b09b3045562dfeefacdea6441",
+            "name": "Member Prod",
+            "summary": "quick view",
+            "imageUrl": "Garden/images/dg-history.svg",
+            "prices": [
+              {
+                "id": "opr_06f9ea80404d2287f78415ea6300ed65",
+                "billing": "one_time",
+                "interval": null,
+                "amountMinor": 999,
+                "currency": "USD"
+              }
+            ],
+            "entryPath": null
+          },
+          {
+            "id": "off_101c5585050477ca2b6d1575a00e87fb",
+            "name": "Docs Prod",
+            "summary": "docs for prod",
+            "imageUrl": null,
+            "prices": [
+              {
+                "id": "opr_0f5b5947cafee85032008c13ac7566b9",
+                "billing": "one_time",
+                "interval": null,
+                "amountMinor": 999,
+                "currency": "USD"
+              }
+            ],
+            "entryPath": null
+          }
+        ]
+      }
+    },
+    "author": {
+      "name": "Sun Wei",
+      "bio": "Quick about me",
+      "image": "Garden/images/me.png",
+      "socials": [
+        {
+          "id": "website",
+          "link": "https://sunwei.xyz"
+        },
+        {
+          "id": "github",
+          "link": "https://github.com/sunwei"
+        },
+        {
+          "id": "twitter",
+          "link": "https://x.com/sunwei"
+        }
+      ]
     }
   },
   "publish": {
@@ -39,18 +155,16 @@
   "commerce": {
     "enable": true
   },
-  "canonicalHost": "https://abc.yimi.pro",
+  "canonicalHost": "https://share.fsky.top",
   "services": {
     "mdfriday": {
-      "project": "p_e6df1aae7b9e9dc3014e4dd501565b60",
+      "project": "p_05062fcabcec173903fa21a6d4ee5580",
       "endpoint": "https://api.fsky.top"
     }
   },
   "domainSelection": {
-    "domainIds": [
-      "dom_8637434d2ebed98397a4fa00cd4807fa"
-    ],
-    "primaryDomainId": "dom_8637434d2ebed98397a4fa00cd4807fa",
+    "domainIds": [],
+    "primaryDomainId": null,
     "allowMoveFrom": []
   }
 }

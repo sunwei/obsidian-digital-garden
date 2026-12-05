@@ -23,9 +23,9 @@ describe('ensureCommerceStubPages (vault no-overwrite)', () => {
 		const result = await ensureCommerceStubPages({ projectPath: project, locale: 'en' });
 		assert.deepEqual(result.skip, ['privacy']);
 		assert.ok(result.write.includes('purchase'));
-		assert.ok(result.write.includes('pricing'));
+		assert.ok(result.write.includes('store'));
 		assert.equal(existsSync(path.join(vault, 'purchase.md')), false);
-		assert.equal(existsSync(path.join(vault, 'pricing.md')), false);
+		assert.equal(existsSync(path.join(vault, 'store.md')), false);
 		assert.equal(readFileSync(path.join(vault, 'privacy.md'), 'utf8'), privacy);
 
 		const content = path.join(project, 'content');

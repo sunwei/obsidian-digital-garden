@@ -1,107 +1,143 @@
 {
   "projectId": "garden-mx3050vh",
   "publishMethod": "cloudflare",
-  "lastPublishTime": 1796089854873,
+  "lastPublishTime": 1796454378001,
   "remoteConfig": {
-    "projectId": "p_e6df1aae7b9e9dc3014e4dd501565b60",
-    "hostingMode": "custom",
-    "siteId": "KfLRbJ"
+    "projectId": "p_05062fcabcec173903fa21a6d4ee5580",
+    "hostingMode": "share",
+    "siteId": "jyaHqX"
   },
   "files": {
     "404.html": {
-      "hash": "5572a9a1b152e7a8bba6a0e1e9507c1658e9e315720abfba1c539973f06a3e45",
-      "size": 1084,
-      "mtime": 1796089854346.3325,
+      "hash": "5ef5d8b5eb7b734ddc1ead422002619e35b75bd8b885ed0af81732fdfd9a2358",
+      "size": 1007,
+      "mtime": 1796454377466.17,
       "relativePath": "404.html"
     },
+    "Garden/images/dg-history.svg": {
+      "hash": "2e634de9543edd5d21de9f2ce76ad1e255140f9f97863d175b42fd1c08194bfe",
+      "size": 270325,
+      "mtime": 1796454377360.0967,
+      "relativePath": "Garden/images/dg-history.svg"
+    },
+    "Garden/images/me.png": {
+      "hash": "ade0416b92f8dd38bc77c20aef0eb59d5c74ee5aa4ef9325faaff9e4488326d1",
+      "size": 187725,
+      "mtime": 1796454377361.3352,
+      "relativePath": "Garden/images/me.png"
+    },
     "categories/index.html": {
-      "hash": "254ad1b46cc097420aef70b8bdd87541ec02ddc5ee2ac6507c30f825936dd4c2",
-      "size": 18141,
-      "mtime": 1796089854347.904,
+      "hash": "fde0e7403adb0be631b40e428e1cf6e1e10c998c3bef033b558fe9106437bb10",
+      "size": 22165,
+      "mtime": 1796454377466.6992,
       "relativePath": "categories/index.html"
     },
     "docs.html": {
-      "hash": "77aa0a6e5b78979ead21a8418e4a86cccfe5dd05633254916f17be1bf8a4ca78",
-      "size": 26912,
-      "mtime": 1796089854346.8171,
+      "hash": "b243ad85dc474ec6f43b6164fc645de6dcc4cbfc099a67fd50fc708fdf5a6d14",
+      "size": 32188,
+      "mtime": 1796454377465.9363,
       "relativePath": "docs.html"
     },
-    "en.search-index.min.eae0f6561c78.json": {
-      "hash": "eae0f6561c78151c286a914d9d1f091ed88342980b8559751a020438f80c55af",
-      "size": 3009,
-      "mtime": 1796089854265.9185,
-      "relativePath": "en.search-index.min.eae0f6561c78.json"
+    "en.search-index.min.fba9265224e0.json": {
+      "hash": "fba9265224e0c8796bd710af0e00ee1e16cc337a83638d8ca914670f44122084",
+      "size": 3289,
+      "mtime": 1796454377412.3638,
+      "relativePath": "en.search-index.min.fba9265224e0.json"
+    },
+    "images/dg-history.svg": {
+      "hash": "2e634de9543edd5d21de9f2ce76ad1e255140f9f97863d175b42fd1c08194bfe",
+      "size": 270325,
+      "mtime": 1796454377375.0603,
+      "relativePath": "images/dg-history.svg"
+    },
+    "images/me.png": {
+      "hash": "ade0416b92f8dd38bc77c20aef0eb59d5c74ee5aa4ef9325faaff9e4488326d1",
+      "size": 187725,
+      "mtime": 1796454377377.63,
+      "relativePath": "images/me.png"
+    },
+    "images/sw-graph.png": {
+      "hash": "ec63fde25e9b32d3d18c712404116d7579f877eb254de6f2b53b00bdc3b420fa",
+      "size": 1187536,
+      "mtime": 1796454377387.6157,
+      "relativePath": "images/sw-graph.png"
     },
     "index.html": {
-      "hash": "83dc669eb7c43543c7fa26dfb0cc4938f361a2bc63c721f54487f75179fe9c71",
-      "size": 18764,
-      "mtime": 1796089854266.0447,
+      "hash": "1e2d207689be589b536a7daab7cb28cf82192186200206867f6577cd6428db46",
+      "size": 22765,
+      "mtime": 1796454377412.4597,
       "relativePath": "index.html"
     },
     "members.html": {
-      "hash": "59546c8209966b3f02b4085867ac0cf27a842cdbb5c0f8bd3cc30ea4b8923225",
-      "size": 26978,
-      "mtime": 1796089854346.555,
+      "hash": "10467a7574848161074221588e73c71c1e4c284b70e81abbb72670b8f2a498a9",
+      "size": 32280,
+      "mtime": 1796454377465.8323,
       "relativePath": "members.html"
     },
     "notes/about.html": {
-      "hash": "ecf018d635eb61d8bffa5c6db5bd4f0b6e5ac3719072d000f87c52d9d592baaf",
-      "size": 19179,
-      "mtime": 1796089854347.8574,
+      "hash": "89cd2c6cf4461e33b0661d52529da966ba696dc3706ac2a7d0d2aebe2999d860",
+      "size": 23241,
+      "mtime": 1796454377466.8252,
       "relativePath": "notes/about.html"
     },
     "notes/hello.html": {
-      "hash": "385f9499dead86daf9576e270581b898633079eb06d95fb4a3f2f0d845a3860a",
-      "size": 20495,
-      "mtime": 1796089854348.1455,
+      "hash": "ba7996df8d139f16764ff11bf7ccd33c3a63c6e541263a9ee2928503b619c87e",
+      "size": 24578,
+      "mtime": 1796454377466.9812,
       "relativePath": "notes/hello.html"
     },
     "notes/index.html": {
-      "hash": "b049e1ef66716ff49fa063ed7e4b4e41777bf5867d690fe4582b7951a133edcb",
-      "size": 18856,
-      "mtime": 1796089854348.2832,
+      "hash": "b7e10b018649a67ed9a4a2e2ba3d322e3c742707e951eace02ade4757975040c",
+      "size": 22794,
+      "mtime": 1796454377466.6123,
       "relativePath": "notes/index.html"
     },
     "pricing.html": {
-      "hash": "96a73f9399c0036b1fa0e5fb7a7c44b2d62dc7bf75f8099ddfb6f0c0acc4879d",
-      "size": 18746,
-      "mtime": 1796089854346.2498,
+      "hash": "123f906541c4b6a764be00ebc6cbeb1de7ad6d3661199b6731347a8df6094999",
+      "size": 23866,
+      "mtime": 1796454377465.7888,
       "relativePath": "pricing.html"
     },
     "privacy.html": {
-      "hash": "df65858cb4caacc2d82194ee6654f652071adc22c269e508fee51b441e16579f",
-      "size": 21112,
-      "mtime": 1796089854372.6492,
+      "hash": "11aa03b8298ff0810b56b19cabc82feb01f54a0e62da059916f8ae4becc72086",
+      "size": 25478,
+      "mtime": 1796454377503.2202,
       "relativePath": "privacy.html"
     },
     "purchase.html": {
-      "hash": "5a2555c4b10ef3a6505351b1583c8ec9acd5e626f44b031d41879482f93f1701",
-      "size": 8295,
-      "mtime": 1796089854372.51,
+      "hash": "1a85423f22e6d43a760ad8f70332c578db19d16dfe39b2b9c5542fd9e787f52d",
+      "size": 8574,
+      "mtime": 1796454377503.0813,
       "relativePath": "purchase.html"
     },
     "robots.txt": {
-      "hash": "9271bc6aa0e39a0cfc826ffbc4fc642aa8d6ae144e9cd658d2221dc0cc665db4",
-      "size": 67,
-      "mtime": 1796089854346.3933,
+      "hash": "7cb9a3f720a0d8720eb122e0a0cca2e31ea3eb7b01efb190423095649f1d30c5",
+      "size": 78,
+      "mtime": 1796454377465.6765,
       "relativePath": "robots.txt"
     },
     "secret.html": {
-      "hash": "9628d321c78cb223fcef7e7fa75ad0be3a792671eab0a463617c6bec18ddfe5f",
-      "size": 19051,
-      "mtime": 1796089854372.563,
+      "hash": "a3e76f2fc8cfb3b0590da113b567aae15fc7ab3c8d61355ab653c3801cf0ff22",
+      "size": 23097,
+      "mtime": 1796454377503.1792,
       "relativePath": "secret.html"
     },
     "sitemap.xml": {
-      "hash": "de7ce5e45fb21855147f2ff94538b0970985dd2c913f411859baafc2c98861b6",
-      "size": 1736,
-      "mtime": 1796089854346.1433,
+      "hash": "202f7ad9a98078dc4d08872445748f03c2f7ba6e9d2f76f9324f00894f4dd9dd",
+      "size": 2005,
+      "mtime": 1796454377465.7346,
       "relativePath": "sitemap.xml"
     },
+    "store.html": {
+      "hash": "8c9f7dfbae11db37a90d334b5f71ed18d18652cf02a978ec2f055e669be042bd",
+      "size": 23840,
+      "mtime": 1796454377503.1296,
+      "relativePath": "store.html"
+    },
     "tags/index.html": {
-      "hash": "94accb29584bb0ad34afb734fdb528c75fc1b707ef1fba4a7d8021ed5a47654c",
-      "size": 18090,
-      "mtime": 1796089854373.083,
+      "hash": "a3811f3887687a3c5af23ee2d00314e3d5b1a159f601a3806de1b3a03f80f276",
+      "size": 22073,
+      "mtime": 1796454377503.5154,
       "relativePath": "tags/index.html"
     }
   }

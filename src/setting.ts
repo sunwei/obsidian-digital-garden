@@ -3,6 +3,7 @@ import type FridayPlugin from './main';
 import { getDomainsSettingDefinitions } from './settings/domains/render-domains-settings';
 import { getPaymentsSettingDefinitions } from './settings/payments/render-payments-settings';
 import { getProjectsSettingDefinitions } from './settings/projects/render-projects-settings';
+import { getProfileSettingDefinitions } from './settings/profile/render-profile-settings';
 import { uiT } from './settings/domains/domain-view';
 
 /** Per-plugin Obsidian action (must be unique across plugins): obsidian://mdfriday-garden?event=… */
@@ -32,7 +33,7 @@ export class FridaySettingTab extends PluginSettingTab {
 	 * Call `this.update()` after mdfKey (or other shown fields) change so Obsidian
 	 * re-runs this and refreshes the cached settingItems / search index.
 	 *
-	 * Order: Projects → Domains → Payments → Workspace.
+	 * Order: Projects → Domains → Payments → Profile → Workspace.
 	 */
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		const mdfKey = this.plugin.settings.mdfKey;
@@ -42,6 +43,7 @@ export class FridaySettingTab extends PluginSettingTab {
 			...getProjectsSettingDefinitions(this.plugin),
 			...getDomainsSettingDefinitions(this.plugin),
 			...getPaymentsSettingDefinitions(this.plugin),
+			...getProfileSettingDefinitions(this.plugin),
 			{
 				type: 'group',
 				heading: t('workspace_heading'),

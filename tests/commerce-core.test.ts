@@ -3,9 +3,11 @@ import { describe, it } from 'node:test';
 import {
 	applyCommerceConfig,
 	applyHostingParams,
-	ensurePricingNavLink,
+	applyStoreCatalogToParams,
+	ensureStoreNavLink,
 	formatSalesStatus,
 	isPricingNavUrl,
+	isStoreNavUrl,
 	mdfridayService,
 	planCommerceStubs,
 	planContentOverlay,
@@ -81,20 +83,20 @@ describe('commerce config (enable + services.mdfriday)', () => {
 		assert.equal('commerce' in next, false);
 	});
 
-	it('upserts Pricing into navLinks when commerce enables', () => {
+	it('upserts Store into navLinks when commerce enables', () => {
 		const next = applyCommerceConfig(
 			{ commerce: { enable: true }, params: { navLinks: [{ title: 'Docs', url: '/docs/' }] } },
 			mdfridayService('p_1', 'https://api.example'),
 			false,
-			{ pricingNavTitle: '价格' },
+			{ storeNavTitle: '商店' },
 		);
 		assert.deepEqual(next.params.navLinks, [
 			{ title: 'Docs', url: '/docs/' },
-			{ title: '价格', url: '/pricing.html' },
+			{ title: '商店', url: '/store.html' },
 		]);
 	});
 
-	it('does not overwrite an existing pricing navLink title', () => {
+	it('migrates legacy pricing navLink to store and keeps custom title', () => {
 		const next = applyCommerceConfig(
 			{
 				commerce: { enable: true },
@@ -104,23 +106,58 @@ describe('commerce config (enable + services.mdfriday)', () => {
 			},
 			mdfridayService('p_1', 'https://api.example'),
 			false,
-			{ pricingNavTitle: 'Pricing' },
+			{ storeNavTitle: 'Store' },
 		);
-		assert.deepEqual(next.params.navLinks, [{ title: 'Plans', url: '/pricing.html' }]);
+		assert.deepEqual(next.params.navLinks, [{ title: 'Plans', url: '/store.html' }]);
+	});
+
+	it('stamps store catalog under params.mdf.store', () => {
+		const next = applyStoreCatalogToParams(
+			{ mdf: { hosting: 'share' } },
+			{
+				profile: {
+					displayName: 'Sun',
+					handle: 'sunwei',
+					bio: 'hi',
+					avatar: 'images/me.png',
+					socials: [{ id: 'website', link: 'https://sunwei.xyz' }],
+				},
+				offers: [
+					{
+						id: 'off_1',
+						name: 'MDFriday',
+						summary: 'Tool',
+						imageUrl: null,
+						prices: [
+							{ id: 'opr_1', billing: 'one_time', interval: null, amountMinor: 900, currency: 'USD' },
+						],
+					},
+				],
+			},
+		);
+		const store = (next.mdf as {
+			store: { offers: unknown[]; profile: { displayName: string; avatar: string } };
+		}).store;
+		assert.equal(store.profile.displayName, 'Sun');
+		assert.equal(store.profile.avatar, '/images/me.png');
+		assert.equal(store.offers.length, 1);
+		assert.equal((next.author as { name: string; image: string }).name, 'Sun');
+		assert.equal((next.author as { image: string }).image, '/images/me.png');
 	});
 });
 
-describe('pricing navLink helpers', () => {
-	it('matches pricing urls', () => {
+describe('store navLink helpers', () => {
+	it('matches store and legacy pricing urls', () => {
+		assert.equal(isStoreNavUrl('/store.html'), true);
+		assert.equal(isStoreNavUrl('/store'), true);
 		assert.equal(isPricingNavUrl('/pricing.html'), true);
-		assert.equal(isPricingNavUrl('/pricing/'), true);
-		assert.equal(isPricingNavUrl('pricing'), true);
-		assert.equal(isPricingNavUrl('/docs/'), false);
+		assert.equal(isStoreNavUrl('/pricing.html'), true);
+		assert.equal(isStoreNavUrl('/docs/'), false);
 	});
 
-	it('ensurePricingNavLink appends when missing', () => {
-		assert.deepEqual(ensurePricingNavLink([], 'Pricing'), [
-			{ title: 'Pricing', url: '/pricing.html' },
+	it('ensureStoreNavLink appends when missing', () => {
+		assert.deepEqual(ensureStoreNavLink([], 'Store'), [
+			{ title: 'Store', url: '/store.html' },
 		]);
 	});
 });
@@ -130,8 +167,14 @@ describe('vault no-overwrite stubs', () => {
 		const files = ['Garden/privacy.md', 'Garden/Notes/x.md'];
 		const plan = planCommerceStubs(files, 'Garden');
 		assert.deepEqual(plan.skip, ['privacy']);
-		assert.deepEqual(plan.write, ['purchase', 'pricing']);
+		assert.deepEqual(plan.write, ['purchase', 'store']);
 		assert.equal(vaultHasCommerceNote(files, 'Garden', 'purchase'), false);
+	});
+
+	it('skips store stub when legacy pricing.md exists', () => {
+		const plan = planCommerceStubs(['Garden/pricing.md'], 'Garden');
+		assert.ok(plan.skip.includes('store'));
+		assert.ok(plan.write.includes('purchase'));
 	});
 
 	it('does not treat a same-named note in a subfolder as the site page', () => {
@@ -148,9 +191,10 @@ describe('vault no-overwrite stubs', () => {
 		assert.doesNotMatch(md, /unlisted:/);
 	});
 
-	it('marks purchase and pricing stubs unlisted for explorer/search', () => {
+	it('marks purchase and store stubs unlisted for explorer/search', () => {
 		assert.match(stubMarkdown('purchase'), /unlisted: true/);
-		assert.match(stubMarkdown('pricing'), /unlisted: true/);
+		assert.match(stubMarkdown('store'), /unlisted: true/);
+		assert.match(stubMarkdown('store'), /layout: store/);
 	});
 });
 
@@ -160,7 +204,7 @@ describe('content overlay plan', () => {
 			contentIsSymlink: true,
 			contentTarget: '/vault/Garden',
 			overlayActive: false,
-			write: ['purchase', 'pricing', 'privacy'],
+			write: ['purchase', 'store', 'privacy'],
 			skip: [],
 		});
 		assert.equal(plan.kind, 'materialize-overlay');
@@ -173,7 +217,7 @@ describe('content overlay plan', () => {
 			contentTarget: '/vault/Garden',
 			overlayActive: false,
 			write: [],
-			skip: ['purchase', 'pricing', 'privacy'],
+			skip: ['purchase', 'store', 'privacy'],
 		});
 		assert.equal(plan.kind, 'none');
 	});

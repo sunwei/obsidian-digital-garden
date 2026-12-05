@@ -46,7 +46,10 @@ import {
 	type ConnectionBody,
 	type OfferBody,
 } from './helpers/commerce/offers.ts';
-import { readerPurchaseAndUnlock } from './helpers/commerce/reader.ts';
+import {
+	readerPurchaseAndUnlock,
+	readerPurchaseFromStoreAndUnlock,
+} from './helpers/commerce/reader.ts';
 import { normalizeAccessKey } from './helpers/commerce/sanitize.ts';
 import {
 	bindE2eHostname,
@@ -327,7 +330,7 @@ ${membersCanary}
 			parseAccessShell(docsHtml, env.apiBase);
 			assert.match(docsHtml, /mdf-access-card|mdf-encrypt-content/i);
 
-			for (const rel of ['purchase.html', 'pricing.html', 'privacy.html']) {
+			for (const rel of ['purchase.html', 'store.html', 'privacy.html']) {
 				const r = await fetch(new URL(rel, publicBaseUrl).href);
 				assert.equal(r.ok, true, `${rel} missing after publish`);
 			}
@@ -336,10 +339,28 @@ ${membersCanary}
 			offer = await getOffer(api, creator.token, projectId, offer.id);
 			assert.equal(offerHasIssue(offer, 'offer_not_ready', 'docs'), false);
 			assert.equal(offer.sellable, true);
-			console.log(`  published sellable offer=${offer.id} base=${publicBaseUrl}`);
+
+			// Store catalog stamps only sellable offers — republish after sync so store.html has cards.
+			published = await driver.buildAndPublish(
+				site,
+				{ token: creator.mdfKey, guest: false },
+				{
+					force: true,
+					beforeBuild: async () => {
+						await ensureCommerceStubPages({ projectPath, locale: 'en' });
+					},
+				},
+			);
+			publicBaseUrl = published.baseURL.endsWith('/') ? published.baseURL : `${published.baseURL}/`;
+
+			const storeHtml = await (await fetch(new URL('store.html', publicBaseUrl).href)).text();
+			assert.match(storeHtml, /mdf-store-root|mdf-store-layout|mdf-store-page/i, 'store shell missing');
+			assert.match(storeHtml, /mdf-store-buy/, 'store must list stamped sellable buy buttons');
+			assert.match(storeHtml, new RegExp(offerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+			console.log(`  published sellable offer=${offer.id} store stamped base=${publicBaseUrl}`);
 		});
 
-		it('4. Reader: buy on published site → Key → unlock docs canary', async () => {
+		it('4. Reader: buy on locked page → Key → unlock docs canary', async () => {
 			assert.ok(browser && publicBaseUrl && offer);
 			const result = await readerPurchaseAndUnlock(browser, {
 				api,
@@ -368,6 +389,21 @@ ${membersCanary}
 			const grants = session.body.keys.flatMap((k) => k.grantsSummary).join(' ');
 			assert.match(grants, /docs/);
 			console.log(`  reader purchase ok grants~=${grants.slice(0, 40)}`);
+		});
+
+		it('4b. Reader: buy from store.html → Key → unlock docs', async () => {
+			assert.ok(browser && publicBaseUrl && offer);
+			const storeReader = `g6-store-reader-${env.runId}@mdfriday.test`;
+			const result = await readerPurchaseFromStoreAndUnlock(browser, {
+				api,
+				publicBaseUrl,
+				lockedPageRel: 'docs.html',
+				canary: docsCanary,
+				readerEmail: storeReader,
+				creemApiKey: creemKey,
+			});
+			assert.ok(normalizeAccessKey(result.key).length > 8);
+			console.log('  store.html purchase ok');
 		});
 
 		it('5. Custom domain: bind → republish custom → buy & unlock on hostname', async () => {

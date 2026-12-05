@@ -980,37 +980,9 @@ export class ProjectServiceManager {
 			});
 			const buildT0 = Date.now();
 
-			let access:
-				| {
-						workspaceId: string;
-						projectId: string;
-						remoteProjectId: string;
-						epochs?: Record<string, number>;
-						apiBaseUrl?: string;
-				  }
-				| undefined;
-			if (projectId) {
-				try {
-					const foundry = this.plugin.foundryPublishService;
-					const auth = await this.resolveAuthToken();
-					let epochs: Record<string, number> = {};
-					if (foundry && auth && typeof foundry.getAccessState === 'function') {
-						const state = await foundry.getAccessState(auth.token, projectId);
-						for (const [slug, v] of Object.entries(state.scopes ?? {})) {
-							epochs[slug] = v.epoch;
-						}
-					}
-					access = {
-						workspaceId: this.plugin.getWorkspaceId(),
-						projectId: projectName,
-						remoteProjectId: projectId,
-						epochs,
-						apiBaseUrl: this.plugin.settings.cloudflareApiBaseUrl,
-					};
-				} catch (e) {
-					console.warn('[ProjectServiceManager] access state skipped', e);
-				}
-			}
+			const access = projectId
+				? await this.resolveAccessBuildOptions(projectName)
+				: undefined;
 
 			const buildResult = await this.build(
 				projectName,
@@ -1121,6 +1093,83 @@ export class ProjectServiceManager {
 		}
 	}
 
+	/**
+	 * Stamp commerce + store catalog into project config for local preview builds.
+	 * Mirrors the publish-time syncCommerceOnPublish step without binding/publishing.
+	 */
+	async stampCommerceForLocalBuild(projectName: string): Promise<void> {
+		try {
+			const foundry = this.plugin.foundryPublishService;
+			if (!foundry) return;
+			const auth = await this.resolveAuthToken();
+			if (!auth || auth.kind === 'guest') return;
+			const binding = await foundry.getCloudflareBinding({
+				workspacePath: this.plugin.absWorkspacePath,
+				projectName,
+			});
+			const projectId = binding.success ? binding.cloudflareProjectId : undefined;
+			if (!projectId) return;
+			const hostingMode =
+				binding.hostingMode === 'custom' ? 'custom' : 'share';
+			await syncCommerceOnPublish(this.plugin, {
+				projectName,
+				projectId,
+				auth,
+				hostingMode,
+				getConfig: (name) => this.getConfig(name),
+				saveConfig: (name, key, value) => this.saveConfig(name, key, value),
+			});
+		} catch (e) {
+			console.warn('[ProjectServiceManager] stampCommerceForLocalBuild failed', e);
+		}
+	}
+
+	/**
+	 * Resolve member-access SSG options (epochs + project ids).
+	 * Used by publish builds and local preview so encrypt behavior matches.
+	 * Returns undefined when unbound / offline / access state unavailable.
+	 */
+	async resolveAccessBuildOptions(projectName: string): Promise<
+		| {
+				workspaceId: string;
+				projectId: string;
+				remoteProjectId: string;
+				epochs?: Record<string, number>;
+				apiBaseUrl?: string;
+		  }
+		| undefined
+	> {
+		try {
+			const foundry = this.plugin.foundryPublishService;
+			if (!foundry) return undefined;
+			const binding = await foundry.getCloudflareBinding({
+				workspacePath: this.plugin.absWorkspacePath,
+				projectName,
+			});
+			const remoteProjectId = binding.success ? binding.cloudflareProjectId : undefined;
+			if (!remoteProjectId) return undefined;
+
+			let epochs: Record<string, number> = {};
+			const auth = await this.resolveAuthToken();
+			if (auth && typeof foundry.getAccessState === 'function') {
+				const state = await foundry.getAccessState(auth.token, remoteProjectId);
+				for (const [slug, v] of Object.entries(state.scopes ?? {})) {
+					epochs[slug] = v.epoch;
+				}
+			}
+			return {
+				workspaceId: this.plugin.getWorkspaceId(),
+				projectId: projectName,
+				remoteProjectId,
+				epochs,
+				apiBaseUrl: this.plugin.settings.cloudflareApiBaseUrl,
+			};
+		} catch (e) {
+			console.warn('[ProjectServiceManager] access state skipped', e);
+			return undefined;
+		}
+	}
+
 	async build(
 		projectName: string,
 		onProgress?: (progress: ProgressUpdate) => void,
@@ -1192,9 +1241,15 @@ export class ProjectServiceManager {
 				};
 			}
 			ensuredPlan = { hostingMode: ensured.hostingMode, ...(ensured.hosting ? { hosting: ensured.hosting } : {}) };
+		} else {
+			// Preview-only: still stamp params.mdf.store (profile + sellable offers)
+			// so store.html is not empty. Publish path stamps inside ensureShareBaseUrl.
+			await this.stampCommerceForLocalBuild(projectName);
 		}
 
 		await this.prepareProjectAssets(projectName);
+
+		const access = await this.resolveAccessBuildOptions(projectName);
 
 		const result = await this.plugin.foundryServeService.startServer(
 			{
@@ -1202,6 +1257,7 @@ export class ProjectServiceManager {
 				projectName,
 				port,
 				...(renderer !== undefined ? { markdown: renderer as never } : {}),
+				...(access ? { access } : {}),
 			},
 			onProgress
 		);

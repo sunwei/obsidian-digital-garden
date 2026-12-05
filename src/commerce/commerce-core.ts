@@ -4,14 +4,20 @@
  * Stub markdown lives in the plugin workspace, never in the vault.
  */
 import path from 'path';
+import { brandPathForStamp } from '../branding/brand-path';
 
-export const COMMERCE_PAGE_SLUGS = ['purchase', 'pricing', 'privacy'] as const;
+export const COMMERCE_PAGE_SLUGS = ['purchase', 'store', 'privacy'] as const;
 export type CommercePageSlug = (typeof COMMERCE_PAGE_SLUGS)[number];
+
+/** Legacy slug kept for vault note detection / migration. */
+export const LEGACY_PRICING_SLUG = 'pricing' as const;
 
 export const DEFAULT_COMMERCE_PAGES = {
 	purchase: '/purchase.html',
-	pricing: '/pricing.html',
+	store: '/store.html',
 	privacy: '/privacy.html',
+	/** Compat alias — same path as store until old links die. */
+	pricing: '/store.html',
 } as const;
 
 /** Connection written under `services.mdfriday`. */
@@ -28,12 +34,45 @@ export type CommerceConfigBlock = {
 /** site-params API payload (still returns pages for tooling; plugin does not stamp them into params). */
 export type CommerceSiteParams = MDFridayService & {
 	v?: number;
-	pages?: { purchase: string; pricing: string; privacy: string };
+	pages?: { purchase: string; pricing?: string; store?: string; privacy: string };
+};
+
+export type StoreProfile = {
+	displayName: string;
+	handle: string;
+	bio: string;
+	avatar: string;
+	socials: Array<{ id: string; link: string }>;
+};
+
+export type StoreOfferPriceSnap = {
+	id: string;
+	billing: string;
+	interval: string | null;
+	amountMinor: number;
+	currency: string;
+};
+
+export type StoreOfferSnap = {
+	id: string;
+	name: string;
+	summary: string;
+	imageUrl: string | null;
+	prices: StoreOfferPriceSnap[];
+	entryPath?: string | null;
+};
+
+/** Stamped under params.mdf.store on publish. */
+export type StoreCatalogSnap = {
+	profile: StoreProfile | null;
+	offers: StoreOfferSnap[];
+	mode?: string | null;
+	contactEmail?: string | null;
 };
 
 const PAGE_TITLES: Record<CommercePageSlug, { en: string; zh: string }> = {
 	purchase: { en: 'Purchase', zh: '购买' },
-	pricing: { en: 'Pricing', zh: '价格' },
+	store: { en: 'Store', zh: '商店' },
 	privacy: { en: 'Data & Privacy', zh: '数据与隐私' },
 };
 
@@ -75,7 +114,24 @@ function readMDFriday(config: Record<string, unknown>): MDFridayService | null {
 
 export type NavLink = { title: string; url: string };
 
-/** Normalize pricing URLs for navLink matching. */
+/** Normalize store (and legacy pricing) URLs for navLink matching. */
+export function isStoreNavUrl(url: string): boolean {
+	const raw = String(url || '').trim().toLowerCase();
+	if (!raw) return false;
+	const noHash = raw.split('#')[0]?.split('?')[0] ?? raw;
+	const trimmed = noHash.replace(/\/+$/, '');
+	return (
+		trimmed === '/store.html' ||
+		trimmed === '/store' ||
+		trimmed === 'store.html' ||
+		trimmed === 'store' ||
+		trimmed.endsWith('/store.html') ||
+		trimmed.endsWith('/store') ||
+		isPricingNavUrl(url)
+	);
+}
+
+/** @deprecated Prefer {@link isStoreNavUrl}. */
 export function isPricingNavUrl(url: string): boolean {
 	const raw = String(url || '').trim().toLowerCase();
 	if (!raw) return false;
@@ -92,13 +148,13 @@ export function isPricingNavUrl(url: string): boolean {
 }
 
 /**
- * Ensure a Pricing entry exists in navLinks. Does not overwrite an existing
- * pricing URL's title (user may have customized it).
+ * Ensure a Store entry exists in navLinks. Migrates legacy /pricing.html → /store.html.
+ * Does not overwrite an existing store URL's title (user may have customized it).
  */
-export function ensurePricingNavLink(
+export function ensureStoreNavLink(
 	navLinks: unknown,
 	title: string,
-	url = '/pricing.html',
+	url = '/store.html',
 ): NavLink[] {
 	const list: NavLink[] = [];
 	if (Array.isArray(navLinks)) {
@@ -106,26 +162,109 @@ export function ensurePricingNavLink(
 			if (!item || typeof item !== 'object') continue;
 			const rec = item as Record<string, unknown>;
 			const t = typeof rec.title === 'string' ? rec.title : '';
-			const u = typeof rec.url === 'string' ? rec.url : typeof rec.href === 'string' ? rec.href : '';
+			let u = typeof rec.url === 'string' ? rec.url : typeof rec.href === 'string' ? rec.href : '';
 			if (!t && !u) continue;
+			if (isPricingNavUrl(u)) u = url;
 			list.push({ title: t || title, url: u || url });
 		}
 	}
-	if (list.some((l) => isPricingNavUrl(l.url))) return list;
+	if (list.some((l) => isStoreNavUrl(l.url))) return list;
 	return [...list, { title, url }];
+}
+
+/** @deprecated Prefer {@link ensureStoreNavLink}. */
+export function ensurePricingNavLink(
+	navLinks: unknown,
+	title: string,
+	url = '/store.html',
+): NavLink[] {
+	return ensureStoreNavLink(navLinks, title, url);
+}
+
+export function emptyStoreProfile(): StoreProfile {
+	return {
+		displayName: '',
+		handle: '',
+		bio: '',
+		avatar: '',
+		socials: [],
+	};
+}
+
+export function normalizeStoreProfile(raw: unknown): StoreProfile {
+	const base = emptyStoreProfile();
+	if (!raw || typeof raw !== 'object') return base;
+	const r = raw as Record<string, unknown>;
+	base.displayName = typeof r.displayName === 'string' ? r.displayName.trim() : '';
+	base.handle = typeof r.handle === 'string' ? r.handle.trim().replace(/^@+/, '') : '';
+	base.bio = typeof r.bio === 'string' ? r.bio.trim() : '';
+	base.avatar = typeof r.avatar === 'string' ? r.avatar.trim() : '';
+	if (Array.isArray(r.socials)) {
+		base.socials = r.socials
+			.filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
+			.map((s) => ({
+				id: typeof s.id === 'string' ? s.id.trim().toLowerCase() : '',
+				link: typeof s.link === 'string' ? s.link.trim() : '',
+			}))
+			.filter((s) => s.id && s.link);
+	}
+	return base;
+}
+
+export function storeProfileForStamp(profile: StoreProfile): StoreProfile | null {
+	const p = normalizeStoreProfile(profile);
+	if (!p.displayName && !p.handle && !p.bio && !p.avatar && p.socials.length === 0) return null;
+	return p;
+}
+
+/**
+ * Merge store catalog into params.mdf.store and mirror profile into params.author for social-icons.
+ */
+export function applyStoreCatalogToParams(
+	params: Record<string, unknown>,
+	catalog: StoreCatalogSnap,
+): Record<string, unknown> {
+	const mdf =
+		params.mdf && typeof params.mdf === 'object'
+			? { ...(params.mdf as Record<string, unknown>) }
+			: {};
+	const stampedProfile = catalog.profile
+		? { ...catalog.profile, avatar: brandPathForStamp(catalog.profile.avatar) }
+		: null;
+	const stampedOffers = catalog.offers.map((o) => ({
+		...o,
+		imageUrl: o.imageUrl ? brandPathForStamp(o.imageUrl) || null : null,
+	}));
+	mdf.store = {
+		profile: stampedProfile,
+		offers: stampedOffers,
+		...(catalog.mode != null ? { mode: catalog.mode } : {}),
+		...(catalog.contactEmail != null ? { contactEmail: catalog.contactEmail } : {}),
+	};
+	const next: Record<string, unknown> = { ...params, mdf };
+	if (stampedProfile) {
+		const socials = stampedProfile.socials.map((s) => ({ id: s.id, link: s.link }));
+		next.author = {
+			name: stampedProfile.displayName || stampedProfile.handle || '',
+			...(stampedProfile.bio ? { bio: stampedProfile.bio } : {}),
+			...(stampedProfile.avatar ? { image: stampedProfile.avatar } : {}),
+			...(socials.length ? { socials } : {}),
+		};
+	}
+	return next;
 }
 
 /**
  * Build the next top-level commerce + services + params patches.
  * Always strips `params.commerce` (no dual-write / no leftover shell).
  * Enable is **user-driven** (`commerce.enable` / opts.enable) — site-params alone
- * must not flip selling on. When enable is true, upserts Pricing into params.navLinks.
+ * must not flip selling on. When enable is true, upserts Store into params.navLinks.
  */
 export function applyCommerceConfig(
 	config: Record<string, unknown>,
 	next: MDFridayService | null,
 	failed: boolean,
-	opts?: { pricingNavTitle?: string; enable?: boolean },
+	opts?: { storeNavTitle?: string; pricingNavTitle?: string; enable?: boolean },
 ): {
 	commerce: CommerceConfigBlock;
 	services: Record<string, unknown>;
@@ -143,14 +282,11 @@ export function applyCommerceConfig(
 			: {};
 
 	const wantEnable = opts?.enable !== undefined ? !!opts.enable : readEnable(config);
+	const navTitle = opts?.storeNavTitle || opts?.pricingNavTitle || 'Store';
 
-	const withPricingNav = (params: Record<string, unknown>): Record<string, unknown> => ({
+	const withStoreNav = (params: Record<string, unknown>): Record<string, unknown> => ({
 		...params,
-		navLinks: ensurePricingNavLink(
-			params.navLinks,
-			opts?.pricingNavTitle || 'Pricing',
-			'/pricing.html',
-		),
+		navLinks: ensureStoreNavLink(params.navLinks, navTitle, '/store.html'),
 	});
 
 	if (!wantEnable) {
@@ -167,7 +303,7 @@ export function applyCommerceConfig(
 		return {
 			commerce: { enable: true },
 			services,
-			params: withPricingNav(prevParams),
+			params: withStoreNav(prevParams),
 		};
 	}
 
@@ -178,7 +314,7 @@ export function applyCommerceConfig(
 			return {
 				commerce: { enable: true },
 				services,
-				params: withPricingNav(prevParams),
+				params: withStoreNav(prevParams),
 			};
 		}
 		// Keep the user's enable intent; connection is incomplete until Dashboard is ready.
@@ -208,7 +344,7 @@ export function applyHostingParams(
 	return next;
 }
 
-export function vaultNoteCandidates(sourceDir: string, slug: CommercePageSlug): string[] {
+export function vaultNoteCandidates(sourceDir: string, slug: CommercePageSlug | typeof LEGACY_PRICING_SLUG): string[] {
 	const root = sourceDir.replace(/\\/g, '/').replace(/\/+$/, '');
 	const join = (a: string, b: string) => (a ? `${a}/${b}` : b);
 	return [join(root, `${slug}.md`), join(root, `${slug}/index.md`)];
@@ -217,7 +353,7 @@ export function vaultNoteCandidates(sourceDir: string, slug: CommercePageSlug): 
 export function vaultHasCommerceNote(
 	existingPaths: Iterable<string>,
 	sourceDir: string,
-	slug: CommercePageSlug,
+	slug: CommercePageSlug | typeof LEGACY_PRICING_SLUG,
 ): boolean {
 	const set = new Set(
 		[...existingPaths].map((p) => p.replace(/\\/g, '/').replace(/^\.\//, '')),
@@ -225,6 +361,10 @@ export function vaultHasCommerceNote(
 	return vaultNoteCandidates(sourceDir, slug).some((c) => set.has(c) || set.has(c.toLowerCase()));
 }
 
+/**
+ * Plan stubs to write. If vault has legacy pricing.md but no store.md, skip store stub
+ * (user content stays on pricing until they rename).
+ */
 export function planCommerceStubs(
 	existingPaths: Iterable<string>,
 	sourceDir: string,
@@ -232,6 +372,13 @@ export function planCommerceStubs(
 	const write: CommercePageSlug[] = [];
 	const skip: CommercePageSlug[] = [];
 	for (const slug of COMMERCE_PAGE_SLUGS) {
+		if (slug === 'store') {
+			const hasStore = vaultHasCommerceNote(existingPaths, sourceDir, 'store');
+			const hasPricing = vaultHasCommerceNote(existingPaths, sourceDir, LEGACY_PRICING_SLUG);
+			if (hasStore || hasPricing) skip.push(slug);
+			else write.push(slug);
+			continue;
+		}
 		if (vaultHasCommerceNote(existingPaths, sourceDir, slug)) skip.push(slug);
 		else write.push(slug);
 	}
@@ -247,8 +394,8 @@ export function stubMarkdown(slug: CommercePageSlug, locale?: string): string {
 		`layout: ${slug}`,
 		'mdf_commerce_stub: true',
 	];
-	// Functional pages: hide from explorer / search / graph (Pricing lives in navLinks).
-	if (slug === 'purchase' || slug === 'pricing') {
+	// Functional pages: hide from explorer / search / graph (Store lives in navLinks).
+	if (slug === 'purchase' || slug === 'store') {
 		lines.push('unlisted: true');
 	}
 	lines.push('---', '');
@@ -317,15 +464,20 @@ export type SalesStatusLine = {
 };
 
 /** Compact status line (legacy). Prefer the stats bar in SalesSection. */
-export function formatSalesStatus(status: SalesStatusLine | null, labels: {
-	selling: string;
-	offers: string;
-	disabled: string;
-}): string {
+export function formatSalesStatus(
+	status: SalesStatusLine | null,
+	labels: {
+		selling: string;
+		offers: string;
+		disabled: string;
+	},
+): string {
 	if (!status) return labels.disabled;
 	const ready = status.canSell === true;
 	if (!ready && status.offerCount === 0) return labels.disabled;
-	const offers = labels.offers.replace('{{n}}', String(status.offerCount)).replace('{n}', String(status.offerCount));
+	const offers = labels.offers
+		.replace('{{n}}', String(status.offerCount))
+		.replace('{n}', String(status.offerCount));
 	const mode = status.mode ? ` · ${status.mode}` : '';
 	const prefix = ready ? labels.selling : labels.disabled;
 	return `${prefix} · ${offers}${mode}`;

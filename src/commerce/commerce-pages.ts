@@ -17,7 +17,8 @@ import {
 
 function listExistingNotes(sourceAbs: string): string[] {
 	const found: string[] = [];
-	for (const slug of COMMERCE_PAGE_SLUGS) {
+	const slugs = [...COMMERCE_PAGE_SLUGS, 'pricing'] as const;
+	for (const slug of slugs) {
 		for (const rel of [`${slug}.md`, `${slug}/index.md`]) {
 			try {
 				if (fs.existsSync(path.join(sourceAbs, rel))) found.push(rel);

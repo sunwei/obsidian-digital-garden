@@ -160,6 +160,74 @@ export async function readerPurchaseAndUnlock(
 	}
 }
 
+/**
+ * Reader: open /store.html → click static .mdf-store-buy → Creem → claim Key → unlock.
+ * Requires publish stamped params.mdf.store.offers (sellable snapshot).
+ */
+export async function readerPurchaseFromStoreAndUnlock(
+	browser: Browser,
+	opts: {
+		api: CommerceApi;
+		publicBaseUrl: string;
+		lockedPageRel: string;
+		canary: string;
+		readerEmail: string;
+		creemApiKey: string;
+		priceButtonText?: RegExp;
+	},
+): Promise<{ key: string; successUrl: string }> {
+	const context = await browser.newContext();
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
+	const page = await context.newPage();
+	try {
+		await page.goto(siteUrl(opts.publicBaseUrl, 'store.html'), {
+			waitUntil: 'domcontentloaded',
+			timeout: 60_000,
+		});
+		await page.locator('#mdf-store-root').waitFor({ state: 'visible', timeout: 45_000 });
+		const buyBtn = page
+			.locator('#mdf-store-root .mdf-store-buy')
+			.filter({ hasText: opts.priceButtonText ?? /one.?time|buy|purchase|\$/i })
+			.first();
+		await buyBtn.waitFor({ state: 'visible', timeout: 30_000 });
+		await buyBtn.click();
+
+		await page.locator('#mdf-commerce-email').waitFor({ state: 'visible', timeout: 30_000 });
+		await page.locator('#mdf-commerce-email').fill(opts.readerEmail);
+		await page.locator('form.mdf-commerce-confirm button[type="submit"]').click();
+		await page.waitForURL((url) => /creem|checkout/i.test(url.toString()), { timeout: 60_000 });
+
+		const pay = await payOnCreemCheckout(page, {
+			checkoutUrl: null,
+			email: opts.readerEmail,
+			creemApiKey: opts.creemApiKey,
+		});
+		if (!pay.ok) throw new Error(pay.blocked);
+
+		if (pay.via === 'creem_getCheckout' || !page.url().includes('ci=')) {
+			await openClaimSuccess(page, pay.successUrl);
+		}
+
+		const success = new URL(page.url());
+		const intentId = success.searchParams.get('ci') || '';
+		const token = success.searchParams.get('t') || '';
+		if (!intentId || !token) throw new Error('store purchase success URL missing ci/t');
+
+		await page.locator('.mdf-purchase__key').waitFor({ state: 'visible', timeout: 180_000 });
+		let key = normalizeAccessKey(await page.locator('.mdf-purchase__key').innerText());
+		if (!key || key.length < 8) {
+			const claim = await claimUntilReady(opts.api, intentId, token, success.search);
+			key = normalizeAccessKey(claim.key || '');
+		}
+		if (!key) throw new Error('store purchase Key empty after claim');
+
+		await unlockPageWithKey(page, siteUrl(opts.publicBaseUrl, opts.lockedPageRel), key, opts.canary);
+		return { key, successUrl: page.url() };
+	} finally {
+		await context.close();
+	}
+}
+
 export async function unlockPageWithKey(
 	page: Page,
 	pageUrl: string,

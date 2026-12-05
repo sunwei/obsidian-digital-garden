@@ -1,0 +1,23 @@
+{{/* Folio Beer-source: Beer → Atmosphere → layout → Cap CSS → variant (last wins density). */}}
+{{- $beer := partial "beer-cdn.html" . | strings.TrimSpace -}}
+{{- $mdf := index .Site.Params "mdfriday" | default dict -}}
+{{- $seed := index $mdf "beerSeed" | default "#5c6bc0" -}}
+{{- $preset := index $mdf "beerPreset" | default "" -}}
+{{- if not $seed -}}{{- $seed = "#5c6bc0" -}}{{- end -}}
+{{- $trim := "\n\r\t " -}}
+<link rel="stylesheet" href="{{ $beer }}beer.min.css">
+<script>
+  document.documentElement.setAttribute("data-beer-seed", "{{ $seed }}");
+  {{- if $preset }}
+  document.documentElement.setAttribute("data-beer-preset", "{{ $preset }}");
+  {{- end }}
+  document.documentElement.setAttribute("data-atmosphere-character", "true");
+</script>
+<link rel="stylesheet" href="{{ trim (partial "base-asset" "css/atmosphere-fonts.css") $trim }}">
+<link rel="stylesheet" href="{{ trim (partial "base-asset" "css/theme-preset.css") $trim }}">
+<link rel="stylesheet" href="{{ trim (partial "asset" "css/layout.css") $trim }}">
+<link rel="stylesheet" href="{{ trim (partial "caps-css" (dict "Page" . "path" "callout/callout.css")) $trim }}">
+<link rel="stylesheet" href="{{ trim (partial "caps-css" (dict "Page" . "path" "toc/toc.css")) $trim }}">
+<link rel="stylesheet" href="{{ trim (partial "caps-css" (dict "Page" . "path" "search/search.css")) $trim }}">
+{{/* Variant last: Publish nav/TOC density must beat Cap defaults */}}
+<link rel="stylesheet" href="{{ partial "variant-css" . }}">

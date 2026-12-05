@@ -1,0 +1,22 @@
+{{- /* [CAP:youtube] → see caps/youtube/manifest.json
+     Triggers: {{< youtube id="…" >}} · {{< youtube list="…" >}} · Obsidian ![](youtube url) (via @mdfriday/core) */ -}}
+{{- $id := .Get "id" | default (.Get 0) -}}
+{{- $list := .Get "list" -}}
+{{- $title := .Get "title" | default "YouTube Video" -}}
+{{- $src := "https://www.youtube.com/embed/videoseries" -}}
+{{- if $id -}}{{- $src = printf "https://www.youtube.com/embed/%s" $id -}}{{- end -}}
+{{- $q := "" -}}
+{{- if $list -}}{{- $q = printf "list=%s" $list -}}{{- end -}}
+{{- with .Get "autoplay" -}}{{- if eq . "true" -}}{{- if $q -}}{{- $q = printf "%s&autoplay=1" $q -}}{{- else -}}{{- $q = "autoplay=1" -}}{{- end -}}{{- end -}}{{- end -}}
+{{- if $q -}}{{- $src = printf "%s?%s" $src $q -}}{{- end -}}
+<div class="mdf-video-wrapper youtube-wrapper" style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;">
+  <iframe
+    src="{{ $src }}"
+    title="{{ $title }}"
+    style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;"
+    allow="accelerometer; encrypted-media; picture-in-picture; fullscreen"
+    referrerpolicy="strict-origin-when-cross-origin"
+    allowfullscreen
+    loading="lazy">
+  </iframe>
+</div>

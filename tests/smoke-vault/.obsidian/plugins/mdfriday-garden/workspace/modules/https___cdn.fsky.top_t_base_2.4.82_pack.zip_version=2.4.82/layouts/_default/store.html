@@ -1,0 +1,10 @@
+{{ define "slot-head-extra" }}
+{{- partial "commerce-scripts.html" . -}}
+{{ end }}
+{{ define "main" }}
+<article class="single base-single mdf-commerce-page mdf-store-layout">
+  <div class="single-content">
+    {{- partial "store-body.html" . -}}
+  </div>
+</article>
+{{ end }}
