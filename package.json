@@ -48,7 +48,8 @@
 		"test:e2e:quartz": "node --experimental-strip-types --test --test-timeout=360000 tests/e2e/07-guest-garden-brew.test.ts",
 		"test:e2e:quartz:staging": "npm run build:smoke && MDF_E2E_ENV=staging npm run test:e2e:quartz",
 		"test:e2e:brew": "npm run test:e2e:quartz",
-		"test:e2e:brew:staging": "npm run test:e2e:quartz:staging"
+		"test:e2e:brew:staging": "npm run test:e2e:quartz:staging",
+		"test:e2e:newsletter:staging": "npm run build:smoke && E2E_EMAIL=1 MDF_E2E_ENV=staging node --experimental-strip-types --test --test-timeout=480000 tests/e2e/10-newsletter-journey.test.ts"
 	},
 	"keywords": [
 		"mdfriday",

@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "family": {
+    "id": "base-email",
+    "name": "MDFriday Email Base",
+    "targets": [],
+    "defaultVariant": "base-email",
+    "engine": {
+      "foundry": ">=26.5.0 <27.0.0",
+      "base": "1.0.0"
+    }
+  },
+  "variants": [],
+  "capabilities": {},
+  "shortcodes": [],
+  "externalDeps": [],
+  "author": {
+    "id": "mdfriday",
+    "name": "MDFriday",
+    "official": true
+  },
+  "license": "MIT",
+  "pack": {
+    "exclude": [
+      "fixtures/**",
+      "showcase/**",
+      "screenshots/**",
+      "theme-dna.yaml",
+      "*.md",
+      "LICENSE"
+    ]
+  }
+}

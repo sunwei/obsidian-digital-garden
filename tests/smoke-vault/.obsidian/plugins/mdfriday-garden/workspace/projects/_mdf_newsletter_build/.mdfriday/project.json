@@ -1,0 +1,23 @@
+{
+  "id": "mdfnewsletterbuild-mxhhcxq3",
+  "name": "_mdf_newsletter_build",
+  "type": "site",
+  "createdAt": 1796902509245,
+  "updatedAt": 1796902730286,
+  "workspaceId": "workspace-1794010692366-bfb665aeb",
+  "buildHistory": [
+    {
+      "timestamp": 1796902509259,
+      "type": "build",
+      "success": true,
+      "duration": 4619
+    }
+  ],
+  "cloudflare": {
+    "cloudflareProjectId": "p_a70ae828d50391faafa25acacc9d60a3",
+    "hostingMode": "custom",
+    "boundAt": 1796902557868,
+    "siteId": "Kth1sX",
+    "publicBaseUrl": "https://share.fsky.top"
+  }
+}

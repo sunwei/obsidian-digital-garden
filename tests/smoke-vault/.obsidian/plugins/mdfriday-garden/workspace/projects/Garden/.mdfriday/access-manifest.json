@@ -20,20 +20,29 @@
       "resourceId": "res_QR4P2DW9BMXV7MJ20GWB",
       "scope": "members",
       "sourcePath": "members.md",
-      "url": "https://share.fsky.top/s/jyaHqX/members.html",
+      "url": "https://abc.bullscows.top/members.html",
       "title": "Members",
-      "keyId": "k_vCMiq8NAssGNSQ",
+      "keyId": "k_8Y4TIzSOcGz1g",
       "epoch": 1
     },
     {
       "resourceId": "res_6ADK4NB7PH8G46FNZR8B",
       "scope": "docs",
       "sourcePath": "docs.md",
-      "url": "https://share.fsky.top/s/jyaHqX/docs.html",
+      "url": "https://abc.bullscows.top/docs.html",
       "title": "Docs",
-      "keyId": "k_8jKfUm5iPmJ7w",
+      "keyId": "k_qGlIX1ErEBgyvQ",
       "epoch": 1
     }
   ],
-  "keys": []
+  "keys": [
+    {
+      "keyId": "k_8Y4TIzSOcGz1g",
+      "cek": "Oosd4hKzxsyCwpjmzBFktDkctMM51Q7HyWe19a+f03Y="
+    },
+    {
+      "keyId": "k_qGlIX1ErEBgyvQ",
+      "cek": "QMeW0dic1UIddrS6EK7QWFDs2YjBGtN61TCkcFL6LhI="
+    }
+  ]
 }

@@ -7,7 +7,16 @@
       "path": "Garden",
       "absolutePath": "/Users/sunwei/github/sunwei/workspace/obsidian-digital-garden/tests/smoke-vault/.obsidian/plugins/mdfriday-garden/workspace/projects/Garden",
       "createdAt": 1796027060144,
-      "updatedAt": 1796454387000,
+      "updatedAt": 1796902368440,
+      "status": "active"
+    },
+    {
+      "id": "mdfnewsletterbuild-mxhhcxq3",
+      "name": "_mdf_newsletter_build",
+      "path": "_mdf_newsletter_build",
+      "absolutePath": "/Users/sunwei/github/sunwei/workspace/obsidian-digital-garden/tests/smoke-vault/.obsidian/plugins/mdfriday-garden/workspace/projects/_mdf_newsletter_build",
+      "createdAt": 1796902509245,
+      "updatedAt": 1796902509245,
       "status": "active"
     }
   ]

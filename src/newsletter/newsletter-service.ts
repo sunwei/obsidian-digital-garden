@@ -1,0 +1,333 @@
+/**
+ * Newsletter orchestration on the Obsidian side.
+ *
+ * Delegates all API calls to `@mdfriday/core`'s `ObsidianNewsletterService`,
+ * local SSG build to `foundryBuildService` + `transformBuiltNewsletterDir`,
+ * and R2 release upload to `foundryPublishService` (`kind: 'newsletter'`).
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+import { requestUrl, type TFile } from 'obsidian';
+import {
+	transformBuiltNewsletterDir,
+	type EmailArtifact,
+	type NewsletterFsPort,
+	type NewsletterWebVisibility,
+	type ObsidianNewsletterService,
+	type PreflightReport,
+} from '@mdfriday/core';
+import type FridayPlugin from '../main';
+import { resolveApiBaseUrl } from '../cloudflare-env';
+import {
+	collectNoteMediaFiles,
+	NOTE_MEDIA_STATIC_PREFIX,
+	rewriteNoteSourceForStagedMedia,
+	stageNoteMediaToStatic,
+} from '../media/note-media';
+import { themeApiService } from '../theme/themeApiService';
+import { entryToMdfridayParams, entryToModuleImport } from '../theme/theme-config';
+import type { CatalogEntry } from '../theme/types';
+import {
+	buildNewsletterMarkdownWithFrontmatter,
+	pickNewsletterTheme,
+} from './newsletter-core';
+
+const NEWSLETTER_LOCAL_PROJECT_NAME = '_mdf_newsletter_build';
+
+export interface BuiltNewsletterResult {
+	projectName: string;
+	projectPath: string;
+	publicDir: string;
+	theme: CatalogEntry;
+	artifact: EmailArtifact;
+	preflight: PreflightReport;
+	inlinedStylesheets: string[];
+	missingStylesheets: string[];
+}
+
+export interface PublishedNewsletterReleaseResult {
+	projectId: string;
+	releaseId: string;
+	newsletterUrl: string;
+	filesUploaded: number;
+	bytesTransferred: number;
+}
+
+export interface AudienceSiteOption {
+	id: string;
+	title: string;
+	kind: string;
+	publicUrl?: string;
+}
+
+function createNodeNewsletterFsPort(): NewsletterFsPort {
+	return {
+		async readText(filePath: string): Promise<string> {
+			return fs.promises.readFile(filePath, 'utf8');
+		},
+		async writeText(filePath: string, content: string): Promise<void> {
+			await fs.promises.writeFile(filePath, content, 'utf8');
+		},
+		async removeFile(filePath: string): Promise<void> {
+			await fs.promises.rm(filePath, { force: true });
+		},
+		async exists(filePath: string): Promise<boolean> {
+			try {
+				await fs.promises.access(filePath);
+				return true;
+			} catch {
+				return false;
+			}
+		},
+	};
+}
+
+export function getNewsletterService(plugin: FridayPlugin): ObsidianNewsletterService | null {
+	return plugin.foundryNewsletterService ?? null;
+}
+
+/**
+ * Lists published site projects (`note` / `folder`) that can serve as subscriber audience sources.
+ */
+export async function listAudienceSiteOptions(plugin: FridayPlugin): Promise<AudienceSiteOption[]> {
+	const mgr = plugin.projectServiceManager;
+	if (!mgr) return [];
+	const res = await mgr.listRemoteCloudflareProjects();
+	if (!res.success || !res.projects) return [];
+	return res.projects
+		.filter((p) => p.kind !== 'newsletter' && p.id)
+		.map((p) => ({
+			id: p.id,
+			title: p.title || p.siteId || p.id,
+			kind: p.kind || 'folder',
+			...(p.publicUrl ? { publicUrl: p.publicUrl } : {}),
+		}));
+}
+
+/**
+ * Finds or creates the vault's remote `kind = 'newsletter'` project on the control plane.
+ */
+export async function ensureRemoteNewsletterProject(
+	plugin: FridayPlugin,
+	title?: string,
+): Promise<{ success: true; projectId: string } | { success: false; error: string }> {
+	const svc = getNewsletterService(plugin);
+	if (!svc) return { success: false, error: 'Newsletter service is not initialized.' };
+
+	const listed = await svc.listNewsletterProjects();
+	if (!listed.success) {
+		return { success: false, error: listed.error || 'Failed to list newsletter projects.' };
+	}
+
+	const existing = (listed.data ?? []).find(
+		(p) => p.workspaceId === plugin.settings.workspaceId && p.kind === 'newsletter',
+	) ?? (listed.data ?? [])[0];
+
+	if (existing?.id) {
+		return { success: true, projectId: existing.id };
+	}
+
+	const vaultName = plugin.app.vault.getName() || 'Newsletter';
+	const created = await svc.createNewsletterProject({
+		title: title?.trim() || `${vaultName} Newsletter`,
+		workspaceId: plugin.settings.workspaceId,
+		sourcePath: '__newsletter__',
+	});
+	if (!created.success || !created.data?.id) {
+		return { success: false, error: created.error || 'Failed to create newsletter project.' };
+	}
+	return { success: true, projectId: created.data.id };
+}
+
+/**
+ * Stages a single Obsidian note + its local images into an isolated Foundry project configured
+ * with the default `essay` newsletter theme, runs SSG build, and post-processes via `@mdfriday/core`'s
+ * `transformBuiltNewsletterDir` (CSS inlining, `/i/<slug>/` asset rewriting, plain text & preflight).
+ */
+export async function buildNewsletterIssue(
+	plugin: FridayPlugin,
+	note: TFile,
+	opts: {
+		newsletterHost: string;
+		issueSlug: string;
+		webVisibility: NewsletterWebVisibility;
+		siteName: string;
+		subject: string;
+		previewText?: string;
+		senderId?: string | null;
+	},
+): Promise<BuiltNewsletterResult> {
+	const catalog = await themeApiService.getAllThemes(plugin);
+	const theme = pickNewsletterTheme(catalog);
+	if (!theme) {
+		throw new Error('No newsletter theme (such as "essay") found in the theme catalog.');
+	}
+
+	const workspacePath = plugin.absWorkspacePath;
+	const projectName = NEWSLETTER_LOCAL_PROJECT_NAME;
+
+	// Ensure local staging Foundry project exists
+	const existing = await plugin.foundryProjectService.getProjectInfo(workspacePath, projectName);
+	let projectPath: string;
+	if (existing.success && existing.data?.path) {
+		projectPath = existing.data.path;
+	} else {
+		const created = await plugin.foundryProjectService.createProject({
+			workspacePath,
+			name: projectName,
+		});
+		if (!created.success || !created.data?.path) {
+			throw new Error(created.error || 'Failed to create local newsletter build project.');
+		}
+		projectPath = created.data.path;
+	}
+
+	// Clean content/ and static/media/ before staging the current note
+	const contentDir = path.join(projectPath, 'content');
+	const staticDir = path.join(projectPath, 'static');
+	const mediaRoot = path.join(staticDir, NOTE_MEDIA_STATIC_PREFIX);
+	await fs.promises.rm(contentDir, { recursive: true, force: true });
+	await fs.promises.rm(mediaRoot, { recursive: true, force: true });
+	await fs.promises.mkdir(contentDir, { recursive: true });
+	await fs.promises.mkdir(staticDir, { recursive: true });
+
+	// Read note & stage any referenced local images into static/media/...
+	let rawMarkdown = await plugin.app.vault.read(note);
+	const mediaFiles = await collectNoteMediaFiles(plugin, note);
+	if (mediaFiles.length > 0) {
+		const staged = await stageNoteMediaToStatic(plugin, mediaFiles, staticDir);
+		rawMarkdown = rewriteNoteSourceForStagedMedia(plugin, note, rawMarkdown, staged);
+	}
+
+	const normalizedMd = buildNewsletterMarkdownWithFrontmatter(rawMarkdown, {
+		title: opts.subject || note.basename,
+		...(opts.previewText ? { subtitle: opts.previewText } : {}),
+	});
+	await fs.promises.writeFile(path.join(contentDir, '_index.md'), normalizedMd, 'utf8');
+
+	// Configure project with newsletter theme (`essay` + `base-email`)
+	const canonicalBaseUrl = `https://${opts.newsletterHost.trim().toLowerCase()}/i/${opts.issueSlug.trim().replace(/^\/+|\/+$/g, '')}/`;
+	const mdfridayParams = entryToMdfridayParams(theme);
+	const moduleImport = entryToModuleImport(theme);
+	const configRes = await plugin.foundryProjectConfigService.setAll(workspacePath, projectName, {
+		title: opts.siteName || 'Newsletter',
+		baseURL: canonicalBaseUrl,
+		languageCode: 'en',
+		params: {
+			mdfriday: mdfridayParams,
+		},
+		module: {
+			imports: [moduleImport],
+		},
+	});
+	if (!configRes.success) {
+		throw new Error(configRes.error || 'Failed to apply newsletter theme configuration.');
+	}
+
+	// Run Foundry SSG build
+	const buildRes = await plugin.foundryBuildService.buildProject({
+		workspacePath,
+		projectNameOrPath: projectName,
+		clean: true,
+	});
+	if (!buildRes.success) {
+		throw new Error(buildRes.error || 'Newsletter SSG build failed.');
+	}
+	const publicDir = buildRes.data?.outputDir || path.join(projectPath, 'public');
+
+	// Post-process HTML -> CSS-inlined email.html, email.txt, cleaned/removed web index.html, preflight
+	const transformed = await transformBuiltNewsletterDir(
+		createNodeNewsletterFsPort(),
+		publicDir,
+		{
+			newsletterHost: opts.newsletterHost,
+			issueSlug: opts.issueSlug,
+			webVisibility: opts.webVisibility,
+			siteName: opts.siteName,
+			subject: opts.subject,
+			...(opts.previewText !== undefined ? { previewText: opts.previewText } : {}),
+			senderId: opts.senderId ?? null,
+			fetchRemoteCss: async (url: string): Promise<string | null> => {
+				const res = await requestUrl({ url, method: 'GET', throw: false });
+				return res.status >= 200 && res.status < 300 ? res.text : null;
+			},
+		},
+	);
+
+	return {
+		projectName,
+		projectPath,
+		publicDir,
+		theme,
+		artifact: transformed.artifact,
+		preflight: transformed.preflight,
+		inlinedStylesheets: transformed.inlinedStylesheets,
+		missingStylesheets: transformed.missingStylesheets,
+	};
+}
+
+/**
+ * Publishes the built newsletter `public/` directory (images + optional web `index.html`) to R2
+ * under the vault's `kind = 'newsletter'` project, writing `nl:<host>:<slug>` in hosting KV.
+ */
+export async function publishNewsletterAssets(
+	plugin: FridayPlugin,
+	opts: {
+		localProjectName: string;
+		remoteProjectId: string;
+		newsletterHost: string;
+		issueSlug: string;
+		webVisibility: NewsletterWebVisibility;
+		theme: CatalogEntry;
+	},
+): Promise<PublishedNewsletterReleaseResult> {
+	const auth = await plugin.projectServiceManager?.resolveAuthToken();
+	if (!auth?.token) {
+		throw new Error('Sign in with your MDFriday account before publishing a newsletter.');
+	}
+	const apiBaseUrl = resolveApiBaseUrl(plugin.settings);
+
+	const publishRes = await plugin.foundryPublishService.publish({
+		workspacePath: plugin.absWorkspacePath,
+		projectName: opts.localProjectName,
+		method: 'cloudflare',
+		authToken: auth.token,
+		guest: false,
+		force: true,
+		kind: 'newsletter',
+		hostingMode: 'custom',
+		apiBaseUrl,
+		config: {
+			type: 'cloudflare',
+			apiBaseUrl,
+			projectId: opts.remoteProjectId,
+			authToken: auth.token,
+			hostingMode: 'custom',
+			releaseTheme: {
+				id: opts.theme.slug,
+				version: opts.theme.version,
+				mode: 'themed',
+			},
+			newsletter: {
+				host: opts.newsletterHost,
+				slug: opts.issueSlug,
+				visibility: opts.webVisibility,
+			},
+		},
+	});
+
+	if (!publishRes.success || !publishRes.data?.releaseId) {
+		throw new Error(publishRes.error || 'Failed to upload newsletter assets.');
+	}
+
+	return {
+		projectId: opts.remoteProjectId,
+		releaseId: publishRes.data.releaseId,
+		newsletterUrl:
+			publishRes.data.newsletterUrl ||
+			publishRes.data.url ||
+			`https://${opts.newsletterHost}/i/${opts.issueSlug}/`,
+		filesUploaded: publishRes.data.filesUploaded,
+		bytesTransferred: publishRes.data.bytesTransferred,
+	};
+}

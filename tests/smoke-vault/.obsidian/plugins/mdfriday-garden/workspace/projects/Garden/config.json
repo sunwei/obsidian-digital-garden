@@ -1,5 +1,5 @@
 {
-  "baseURL": "/s/jyaHqX/",
+  "baseURL": "/",
   "title": "Garden",
   "contentDir": "content",
   "publishDir": "public",
@@ -65,7 +65,7 @@
       }
     },
     "mdf": {
-      "hosting": "share",
+      "hosting": "custom",
       "store": {
         "profile": {
           "displayName": "Sun Wei",
@@ -155,7 +155,7 @@
   "commerce": {
     "enable": true
   },
-  "canonicalHost": "https://share.fsky.top",
+  "canonicalHost": "https://abc.bullscows.top",
   "services": {
     "mdfriday": {
       "project": "p_05062fcabcec173903fa21a6d4ee5580",
@@ -163,8 +163,10 @@
     }
   },
   "domainSelection": {
-    "domainIds": [],
-    "primaryDomainId": null,
+    "domainIds": [
+      "dom_d150e331068e4fb6517e1c0a6af1d001"
+    ],
+    "primaryDomainId": "dom_d150e331068e4fb6517e1c0a6af1d001",
     "allowMoveFrom": []
   }
 }

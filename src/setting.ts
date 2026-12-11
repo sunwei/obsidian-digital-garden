@@ -1,6 +1,7 @@
 import { App, Notice, PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
 import type FridayPlugin from './main';
 import { getDomainsSettingDefinitions } from './settings/domains/render-domains-settings';
+import { getNewsletterSettingDefinitions } from './settings/newsletter/render-newsletter-settings';
 import { getPaymentsSettingDefinitions } from './settings/payments/render-payments-settings';
 import { getProjectsSettingDefinitions } from './settings/projects/render-projects-settings';
 import { getProfileSettingDefinitions } from './settings/profile/render-profile-settings';
@@ -42,6 +43,7 @@ export class FridaySettingTab extends PluginSettingTab {
 		return [
 			...getProjectsSettingDefinitions(this.plugin),
 			...getDomainsSettingDefinitions(this.plugin),
+			...getNewsletterSettingDefinitions(this.plugin),
 			...getPaymentsSettingDefinitions(this.plugin),
 			...getProfileSettingDefinitions(this.plugin),
 			{

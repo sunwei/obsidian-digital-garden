@@ -11,6 +11,7 @@ import type {
 	ObsidianFolderStructureInfo,
 	ObsidianGlobalConfigService,
 	ObsidianLicenseService,
+	ObsidianNewsletterService,
 	ObsidianProjectInfo,
 	ObsidianProjectService,
 	ObsidianPublishService,
@@ -48,6 +49,8 @@ import {
 } from './cloudflare-env';
 import {registerMdfridayApiBaseUrl, setMdfridayClientVersion} from './mdfriday-client';
 import {openSubscriberExportPicker} from './subscribe/subscribe-service';
+import {NewsletterComposerModal} from './newsletter/newsletter-composer-modal';
+import {NewsletterSetupModal} from './settings/newsletter/newsletter-setup-modal';
 
 // PC-only module types (dynamically imported)
 import type {Site} from "./site";
@@ -241,6 +244,8 @@ export default class FridayPlugin extends Plugin {
 	foundryCustomDomainService?: ObsidianCustomDomainService | null
 	/** Account-level remote projects (I4). */
 	foundryRemoteProjectService?: ObsidianRemoteProjectService | null
+	/** Account-level newsletter email & campaigns service (I10). */
+	foundryNewsletterService?: ObsidianNewsletterService | null
 	/** Key holder for custom-domain / remote-project services (publish keeps its own via setKey). */
 	cloudflareSession?: CloudflareSession | null
 	projectServiceManager?: ProjectServiceManager | null
@@ -425,12 +430,20 @@ export default class FridayPlugin extends Plugin {
 			}),
 		);
 
-		// Register context menu for folders only (PC-only):
-		// Garden publishes wiki/sites; single-note as-is belongs to Share.
+		// Register context menu: folders publish as Digital Garden; markdown notes can send as newsletter.
 		this.registerEvent(
 			this.app.workspace.on('file-menu', (menu, file) => {
 				if (file instanceof TFolder) {
 					this.addPublishMenuItems(menu, file);
+				} else if (file instanceof TFile && file.extension === 'md') {
+					menu.addItem((item) => {
+						item
+							.setTitle('Send as newsletter')
+							.setIcon('mail')
+							.onClick(() => {
+								new NewsletterComposerModal(this, file).open();
+							});
+					});
 				}
 			})
 		);
@@ -473,6 +486,27 @@ export default class FridayPlugin extends Plugin {
 					return;
 				}
 				void this.publishToWeb(folder);
+			},
+		});
+
+		this.addCommand({
+			id: 'send-as-newsletter',
+			name: 'Send current note as newsletter',
+			callback: () => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== 'md') {
+					new Notice('Open a Markdown note first to send it as a newsletter.', 3000);
+					return;
+				}
+				new NewsletterComposerModal(this, file).open();
+			},
+		});
+
+		this.addCommand({
+			id: 'newsletter-settings',
+			name: 'Manage newsletter email settings',
+			callback: () => {
+				new NewsletterSetupModal(this).open();
 			},
 		});
 	}
@@ -524,6 +558,7 @@ export default class FridayPlugin extends Plugin {
 				createObsidianLicenseService,
 				createObsidianCustomDomainService,
 				createObsidianRemoteProjectService,
+				createObsidianNewsletterService,
 				CloudflareSession,
 				MdfridayControlPlaneClient,
 				LogLevel,
@@ -628,6 +663,10 @@ export default class FridayPlugin extends Plugin {
 			},
 		});
 		this.foundryRemoteProjectService = createObsidianRemoteProjectService(httpClient, {
+			apiBaseUrl: endpoints.apiBaseUrl,
+			session: this.cloudflareSession,
+		});
+		this.foundryNewsletterService = createObsidianNewsletterService(httpClient, {
 			apiBaseUrl: endpoints.apiBaseUrl,
 			session: this.cloudflareSession,
 		});

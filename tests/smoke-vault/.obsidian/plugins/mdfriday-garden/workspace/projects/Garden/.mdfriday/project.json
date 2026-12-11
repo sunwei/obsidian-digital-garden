@@ -3,9 +3,15 @@
   "name": "Garden",
   "type": "site",
   "createdAt": 1796027060144,
-  "updatedAt": 1796454387000,
+  "updatedAt": 1796902368440,
   "workspaceId": "workspace-1794010692366-bfb665aeb",
   "buildHistory": [
+    {
+      "timestamp": 1796902359351,
+      "type": "build",
+      "success": true,
+      "duration": 500
+    },
     {
       "timestamp": 1796454377146,
       "type": "build",
@@ -92,6 +98,7 @@
     "cloudflareProjectId": "p_05062fcabcec173903fa21a6d4ee5580",
     "hostingMode": "share",
     "boundAt": 1796449265293,
-    "siteId": "jyaHqX"
+    "siteId": "jyaHqX",
+    "publicBaseUrl": "https://abc.bullscows.top/"
   }
 }

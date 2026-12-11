@@ -1,0 +1,19 @@
+{
+  "title": "Alice weekly",
+  "baseURL": "https://email.bullscows.top/i/garden-hello/",
+  "languageCode": "en",
+  "params": {
+    "mdfriday": {
+      "family": "essay",
+      "variant": "essay",
+      "version": "1.0.0"
+    }
+  },
+  "module": {
+    "imports": [
+      {
+        "path": "https://cdn.fsky.top/t/essay/1.0.0/pack.zip?version=1.0.0"
+      }
+    ]
+  }
+}
