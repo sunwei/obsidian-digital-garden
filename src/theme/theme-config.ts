@@ -18,6 +18,7 @@ const PRESERVED_PARAM_KEYS = new Set([
 	'mdfriday',
 	// Plugin-owned per site (enabled/title/description/project/endpoint) — survives theme switches.
 	'subscribe',
+	'forms',
 ]);
 
 /**

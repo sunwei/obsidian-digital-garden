@@ -37,11 +37,18 @@ function fuzzyScore(query: string, text: string): number {
 	return qi === q.length ? score : 0;
 }
 
-function listVaultImages(app: App): TFile[] {
+export function listVaultImages(app: App): TFile[] {
 	return app.vault
 		.getFiles()
 		.filter((file) => IMAGE_EXT.has(file.extension.toLowerCase()))
 		.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export function listVaultImageChoices(app: App): Array<{ path: string; src: string }> {
+	return listVaultImages(app).map((file) => ({
+		path: file.path,
+		src: app.vault.getResourcePath(file)
+	}));
 }
 
 export function pickVaultImage(

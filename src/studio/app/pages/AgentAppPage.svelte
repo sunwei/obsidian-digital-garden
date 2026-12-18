@@ -1,0 +1,332 @@
+<script lang="ts">
+	import { StudioTopbar, type StudioTopbarAuth } from '@mdfriday/ui/studio-topbar';
+	import type { ProfileAppearance } from '@mdfriday/ui/profile-menu';
+	import { ProjectSwitcher } from '@mdfriday/ui/project-switcher';
+	import { AgentChromeTabs } from '@mdfriday/ui/agent-chrome-tabs';
+	import { PublishActionButton } from '@mdfriday/ui/publish-action-button';
+	import { WorkspaceSplit } from '@mdfriday/ui/workspace-split';
+	import { LiveSiteCard } from '@mdfriday/ui/live-site-card';
+	import { BuildProgress } from '@mdfriday/ui/build-progress';
+	import { DeployPreviewPanel } from '@mdfriday/ui/deploy-preview-panel';
+	import type FridayPlugin from '../../../main';
+	import ManageHubPage from './ManageHubPage.svelte';
+	import ManageBrandingPage from './ManageBrandingPage.svelte';
+	import ManageThemePage from './ManageThemePage.svelte';
+	import ManageFormsPage from './ManageFormsPage.svelte';
+	import type { ManageHubCardId } from '@mdfriday/ui/manage-hub';
+	import type { StudioAppItem } from '../adapters/projects';
+	import {
+		loadStudioProjectContext,
+		noticeStudioError,
+		runStudioPreview,
+		runStudioPublish,
+		type StudioRunKind
+	} from '../adapters/project-run';
+
+	interface Props {
+		plugin: FridayPlugin;
+		app: StudioAppItem;
+		apps: StudioAppItem[];
+		authStatus: StudioTopbarAuth;
+		userName: string;
+		userEmail: string;
+		userInitials: string;
+		appearance?: ProfileAppearance;
+		onBack: () => void;
+		onSelectProject: (id: string) => void;
+		onToggleFavorite: (id: string) => void;
+		onLogin: () => void;
+		onLogout: () => void;
+		onUpgrade: () => void;
+		onUserSettings: () => void;
+		onAppearanceChange?: (value: ProfileAppearance) => void;
+	}
+
+	let {
+		plugin,
+		app,
+		apps,
+		authStatus,
+		userName,
+		userEmail,
+		userInitials,
+		appearance = $bindable<ProfileAppearance>('system'),
+		onBack,
+		onSelectProject,
+		onToggleFavorite,
+		onLogin,
+		onLogout,
+		onUpgrade,
+		onUserSettings,
+		onAppearanceChange
+	}: Props = $props();
+
+	let activitiesCollapsed = $state(false);
+	let manageOpen = $state(false);
+	let managePage = $state<'hub' | 'branding' | 'theme' | 'forms'>('hub');
+	let previewMode = $state<'desktop' | 'mobile'>('desktop');
+	let running = $state<StudioRunKind | null>(null);
+	let progress = $state(0);
+	let progressMessage = $state('');
+	let runError = $state('');
+	let resultKind = $state<StudioRunKind | null>(null);
+	let previewUrl = $state('');
+	let liveUrl = $state('');
+	let displayHost = $state('');
+
+	const panelUrl = $derived(previewUrl || 'about:blank');
+	const liveTitle = $derived(resultKind === 'preview' ? 'It’s ready' : 'It’s live');
+	const showLiveCard = $derived(!running && !runError && Boolean(resultKind || liveUrl));
+	const cardUrl = $derived(resultKind === 'preview' ? previewUrl : liveUrl || previewUrl);
+	const appId = $derived(app.id);
+	const appName = $derived(app.name);
+
+	function showPreview(url: string) {
+		if (!url || previewUrl === url) return;
+		previewUrl = url;
+	}
+
+	$effect(() => {
+		const id = appId;
+		const name = appName;
+		let cancelled = false;
+		running = null;
+		runError = '';
+		progress = 0;
+		resultKind = null;
+		previewUrl = '';
+		liveUrl = '';
+		displayHost = name;
+		manageOpen = false;
+		managePage = 'hub';
+		void (async () => {
+			const ctx = await loadStudioProjectContext(plugin, name);
+			if (cancelled || id !== appId) return;
+			liveUrl = ctx.liveUrl;
+			displayHost = ctx.host;
+			if (ctx.liveUrl) {
+				resultKind = 'publish';
+				showPreview(ctx.liveUrl);
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	function hostLabel(url: string): string {
+		try {
+			const parsed = new URL(url);
+			return parsed.host + (parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/$/, ''));
+		} catch {
+			return url.replace(/^https?:\/\//, '');
+		}
+	}
+
+	async function run(kind: StudioRunKind) {
+		if (running) return;
+		running = kind;
+		runError = '';
+		progress = 4;
+		progressMessage = '';
+		try {
+			if (kind === 'preview') {
+				const result = await runStudioPreview(plugin, app.name, (pct, message) => {
+					progress = pct;
+					progressMessage = message || '';
+				});
+				showPreview(result.url);
+				displayHost = hostLabel(result.url);
+				resultKind = 'preview';
+			} else {
+				const result = await runStudioPublish(plugin, app.name, (pct, message) => {
+					progress = pct;
+					progressMessage = message || '';
+				});
+				liveUrl = result.url;
+				showPreview(result.url);
+				displayHost = hostLabel(result.url);
+				resultKind = 'publish';
+			}
+		} catch (error) {
+			runError = error instanceof Error ? error.message : String(error);
+			noticeStudioError(kind === 'preview' ? 'Preview' : 'Publish', error);
+		} finally {
+			running = null;
+		}
+	}
+</script>
+
+<div class="agent-page">
+	<StudioTopbar
+		dense
+		showBrandName={false}
+		{authStatus}
+		{userName}
+		{userEmail}
+		{userInitials}
+		bind:appearance
+		onBrandClick={onBack}
+		onLogin={onLogin}
+		onLogout={onLogout}
+		onUpgrade={onUpgrade}
+		onUserSettings={onUserSettings}
+		{onAppearanceChange}
+	>
+		{#snippet start()}
+			<ProjectSwitcher
+				projectId={app.id}
+				projectName={app.name}
+				projects={apps.map((item) => ({ id: item.id, name: item.name }))}
+				favorited={app.favorited}
+				onSelect={onSelectProject}
+				onToggleFavorite={() => onToggleFavorite(app.id)}
+			/>
+		{/snippet}
+
+		{#snippet end()}
+			<AgentChromeTabs
+				{manageOpen}
+				onManage={() => {
+					manageOpen = !manageOpen;
+					managePage = 'hub';
+					console.log('[studio]', manageOpen ? 'manage-open' : 'manage-close', app.id);
+				}}
+				onAnalytics={() => console.log('[studio]', 'analytics', app.id)}
+			/>
+			<PublishActionButton
+				disabled={Boolean(running)}
+				onPublish={() => void run('publish')}
+				onPreview={() => void run('preview')}
+			/>
+		{/snippet}
+	</StudioTopbar>
+
+	<WorkspaceSplit
+		bind:collapsed={activitiesCollapsed}
+		railLabel="Activities"
+		collapseLabel="Hide activities"
+		expandLabel="Show activities"
+	>
+		{#snippet leftHeader()}
+			<span class="agent-page__activities">Activities</span>
+		{/snippet}
+
+		{#snippet left()}
+			<div class="agent-page__side">
+				{#if running || runError}
+					<BuildProgress
+						kind={running ?? 'preview'}
+						percentage={progress}
+						description={progressMessage || undefined}
+						error={runError || undefined}
+					/>
+				{:else if showLiveCard && cardUrl}
+					<LiveSiteCard
+						title={liveTitle}
+						host={displayHost}
+						hostHref={cardUrl}
+						showVisibility={false}
+						onVisit={() => window.open(cardUrl, '_blank', 'noreferrer')}
+						onCopyLink={() => void navigator.clipboard.writeText(cardUrl)}
+						onRename={() => console.log('[studio]', 'rename', app.id)}
+					/>
+				{/if}
+			</div>
+		{/snippet}
+
+		{#snippet right()}
+			{#if manageOpen && managePage === 'branding'}
+				<ManageBrandingPage
+					{plugin}
+					{app}
+					onClose={() => {
+						manageOpen = false;
+						managePage = 'hub';
+					}}
+					onBackToHub={() => (managePage = 'hub')}
+				/>
+			{:else if manageOpen && managePage === 'theme'}
+				<ManageThemePage
+					{plugin}
+					{app}
+					onClose={() => {
+						manageOpen = false;
+						managePage = 'hub';
+					}}
+					onBackToHub={() => (managePage = 'hub')}
+				/>
+			{:else if manageOpen && managePage === 'forms'}
+				<ManageFormsPage
+					{plugin}
+					{app}
+					onClose={() => {
+						manageOpen = false;
+						managePage = 'hub';
+					}}
+					onBackToHub={() => (managePage = 'hub')}
+				/>
+			{:else if manageOpen}
+				<ManageHubPage
+					{plugin}
+					{app}
+					favorited={app.favorited}
+					onClose={() => {
+						manageOpen = false;
+						managePage = 'hub';
+					}}
+					onFavorite={() => onToggleFavorite(app.id)}
+					onOpen={(id: ManageHubCardId) => {
+						if (id === 'branding') {
+							managePage = 'branding';
+							return;
+						}
+						if (id === 'theme') {
+							managePage = 'theme';
+							return;
+						}
+						if (id === 'forms') {
+							managePage = 'forms';
+							return;
+						}
+						console.log('[studio]', 'manage-detail', id);
+					}}
+				/>
+			{:else}
+				<DeployPreviewPanel
+					displayUrl={panelUrl === 'about:blank' ? app.name : panelUrl}
+					previewSrc={panelUrl}
+					bind:previewMode
+					showToolbarExtras={false}
+				/>
+			{/if}
+		{/snippet}
+	</WorkspaceSplit>
+</div>
+
+<style>
+	.agent-page {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		min-height: 0;
+		background: var(--background, #fff);
+		color: var(--foreground, #0f172a);
+	}
+
+	.agent-page__activities {
+		font-size: 0.875rem;
+		font-weight: 600;
+		color: var(--foreground, #0f172a);
+	}
+
+	.agent-page__side {
+		display: flex;
+		flex-direction: column;
+		gap: 0.85rem;
+		flex: 1;
+		min-height: 0;
+		overflow: auto;
+		padding: 0.85rem;
+	}
+</style>

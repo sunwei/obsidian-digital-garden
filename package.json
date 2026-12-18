@@ -8,8 +8,9 @@
 		"node": ">=22.6.0"
 	},
 	"scripts": {
-		"dev": "node esbuild.config.mjs",
-		"build": "node esbuild.config.mjs production",
+		"dev": "MDF_CF_ENV=staging vite build --watch --mode development",
+		"build": "vite build --mode production",
+		"build:esbuild": "node esbuild.config.mjs production",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
 		"svelte-check": "svelte-check --tsconfig ./tsconfig.json",
 		"tsc-check": "tsc --noEmit -skipLibCheck",
@@ -20,7 +21,7 @@
 		"verify:theme-config": "node scripts/verify-theme-config.mjs",
 		"test": "node --experimental-strip-types --test tests/*.test.ts",
 		"build:with-core": "npm run build --prefix ../core && npm install --no-save ../core && npm run build",
-		"build:staging": "MDF_CF_ENV=staging node esbuild.config.mjs production",
+		"build:staging": "MDF_CF_ENV=staging vite build --mode production",
 		"sync:smoke-vault": "node scripts/sync-smoke-vault.mjs",
 		"build:smoke": "npm run build:staging && npm run sync:smoke-vault",
 		"open:smoke-vault": "node scripts/open-smoke-vault.mjs",
@@ -63,6 +64,8 @@
 	"license": "Apache-2.0",
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
+		"@sveltejs/vite-plugin-svelte": "^5.1.1",
+		"@tailwindcss/vite": "^4.3.5",
 		"@tsconfig/svelte": "^5.0.5",
 		"@types/js-yaml": "^4.0.9",
 		"@types/node": "^22.13.8",
@@ -77,12 +80,15 @@
 		"svelte": "^5.55.2",
 		"svelte-check": "^4.3.3",
 		"svelte-preprocess": "^6.0.3",
+		"tailwindcss": "^4.3.5",
 		"tslib": "^2.8.1",
 		"typescript": "5.9.3",
-		"typescript-eslint": "^8.63.0"
+		"typescript-eslint": "^8.63.0",
+		"vite": "^6.3.5"
 	},
 	"dependencies": {
 		"@mdfriday/core": "^26.12.2",
+		"@mdfriday/ui": "file:../ui",
 		"jszip": "^3.10.1"
 	}
 }

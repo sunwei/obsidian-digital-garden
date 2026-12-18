@@ -51,6 +51,7 @@ import {registerMdfridayApiBaseUrl, setMdfridayClientVersion} from './mdfriday-c
 import {openSubscriberExportPicker} from './subscribe/subscribe-service';
 import {NewsletterComposerModal} from './newsletter/newsletter-composer-modal';
 import {NewsletterSetupModal} from './settings/newsletter/newsletter-setup-modal';
+import {activateStudioView, registerStudio, STUDIO_ONLY} from './studio';
 
 // PC-only module types (dynamically imported)
 import type {Site} from "./site";
@@ -272,6 +273,7 @@ export default class FridayPlugin extends Plugin {
 	
 	// Site.svelte component reference (for new event-driven architecture)
 	siteComponent?: SiteComponentHandle
+	studioComponent?: { onAccountUpdated?: () => void | Promise<void> }
 
 	/**
 	 * If apply ran before Site.svelte onMount registered the handle, keep the
@@ -347,6 +349,7 @@ export default class FridayPlugin extends Plugin {
 						kind: r.kind,
 						source: event === 'upgrade' ? 'upgrade' : 'claim',
 					});
+					void this.studioComponent?.onAccountUpdated?.();
 				}
 			}
 		});
@@ -412,23 +415,26 @@ export default class FridayPlugin extends Plugin {
 		this.site = new Site(this);
 
 		await this.initializeWorkspace();
-		
-		try {
-			this.registerView(FRIDAY_SERVER_VIEW_TYPE, leaf => new ServerView(leaf, this));
-		} catch {
-			console.error('[Friday] View already registered, skipping');
+
+		registerStudio(this);
+
+		if (!STUDIO_ONLY) {
+			try {
+				this.registerView(FRIDAY_SERVER_VIEW_TYPE, leaf => new ServerView(leaf, this));
+			} catch {
+				console.error('[Friday] View already registered, skipping');
+			}
+
+			// Focusing the publish panel is not a new target. Seed only when nothing is selected.
+			this.registerEvent(
+				this.app.workspace.on('active-leaf-change', (leaf) => {
+					if (leaf?.view?.getViewType() !== FRIDAY_SERVER_VIEW_TYPE) return;
+					void this.syncPanelToActiveFile();
+				}),
+			);
+		} else {
+			console.log('[studio]', 'legacy ServerView disabled');
 		}
-
-		// Do not auto-open the sidebar on startup — only on explicit user action
-		// (context menu, sidebar tab toggle, or commands that call activateView).
-
-		// Focusing the publish panel is not a new target. Seed only when nothing is selected.
-		this.registerEvent(
-			this.app.workspace.on('active-leaf-change', (leaf) => {
-				if (leaf?.view?.getViewType() !== FRIDAY_SERVER_VIEW_TYPE) return;
-				void this.syncPanelToActiveFile();
-			}),
-		);
 
 		// Register context menu: folders publish as Digital Garden; markdown notes can send as newsletter.
 		this.registerEvent(
@@ -520,6 +526,11 @@ export default class FridayPlugin extends Plugin {
 				.setTitle(this.i18n.t('menu.open_in_mdfriday'))
 				.setIcon(FRIDAY_ICON)
 				.onClick(async () => {
+					if (STUDIO_ONLY) {
+						console.log('[studio]', 'open-in-mdfriday', folder.path);
+						await activateStudioView(this);
+						return;
+					}
 					await this.openOrFollowSelection(folder, null, { createIfMissing: true });
 				});
 		});
@@ -723,6 +734,11 @@ export default class FridayPlugin extends Plugin {
 	}
 
 	async openPublishPanel(folder: TFolder | null, file: TFile | null) {
+		if (STUDIO_ONLY) {
+			console.log('[studio]', 'open-publish-panel', folder?.path ?? file?.path ?? null);
+			await activateStudioView(this);
+			return;
+		}
 		await this.openOrFollowSelection(folder, file, { createIfMissing: true });
 	}
 
@@ -1635,6 +1651,12 @@ export default class FridayPlugin extends Plugin {
 			return;
 		}
 
+		if (STUDIO_ONLY) {
+			console.log('[studio]', 'publish-to-web', folder.path);
+			await activateStudioView(this);
+			return;
+		}
+
 		try {
 			new Notice(this.i18n.t('messages.quick_share_starting'), 2000);
 
@@ -1807,6 +1829,11 @@ export default class FridayPlugin extends Plugin {
 	 * @returns Promise that resolves when view is activated
 	 */
 	async activateView(): Promise<void> {
+		if (STUDIO_ONLY) {
+			await activateStudioView(this);
+			return;
+		}
+
 		const leaves = this.app.workspace.getLeavesOfType(FRIDAY_SERVER_VIEW_TYPE);
 
 		// If view exists, reveal the first one
@@ -2006,9 +2033,9 @@ export default class FridayPlugin extends Plugin {
 		if (!setting) return;
 		setting.open();
 		setting.openTabById(this.manifest.id);
-		const section = opts?.section ?? 'domains';
+		if (!opts?.section) return;
 		const selector =
-			section === 'payments' ? '.mdfriday-payments-group' : '.mdfriday-domains-group';
+			opts.section === 'payments' ? '.mdfriday-payments-group' : '.mdfriday-domains-group';
 		window.setTimeout(() => {
 			document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		}, 150);

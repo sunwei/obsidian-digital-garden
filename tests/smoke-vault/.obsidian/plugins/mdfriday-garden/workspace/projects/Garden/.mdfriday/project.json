@@ -3,7 +3,7 @@
   "name": "Garden",
   "type": "site",
   "createdAt": 1796027060144,
-  "updatedAt": 1796902368440,
+  "updatedAt": 1797386791163,
   "workspaceId": "workspace-1794010692366-bfb665aeb",
   "buildHistory": [
     {
@@ -86,14 +86,6 @@
       "weight": 0
     }
   ],
-  "baseURLStructure": {
-    "baseURL": "/s/jyaHqX/",
-    "createdAt": 1796454377509,
-    "pathParts": [
-      "s",
-      "jyaHqX"
-    ]
-  },
   "cloudflare": {
     "cloudflareProjectId": "p_05062fcabcec173903fa21a6d4ee5580",
     "hostingMode": "share",
