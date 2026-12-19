@@ -1,33 +1,49 @@
 <script lang="ts">
 	import { Button } from '@mdfriday/ui/button';
 	import { DomainTable, type DomainRow } from '@mdfriday/ui/domain-table';
+	import type FridayPlugin from '../../../main';
+	import { studioT } from '../i18n';
 
 	interface Props {
+		plugin: FridayPlugin;
+		i18nTick?: number;
 		domains: DomainRow[];
 		loading?: boolean;
 		onAdd?: () => void;
 		onSelect?: (domain: DomainRow) => void;
 	}
 
-	let { domains, loading = false, onAdd, onSelect }: Props = $props();
+	let { plugin, i18nTick = 0, domains, loading = false, onAdd, onSelect }: Props = $props();
+
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
 </script>
 
 <section class="domains-page" aria-labelledby="domains-heading">
 	<header class="domains-page__header">
 		<div class="domains-page__intro">
-			<h1 id="domains-heading" class="domains-page__title">Domains</h1>
-			<p class="domains-page__desc">
-				Domains your team bought through MDFriday or hosts on <strong>MDFriday DNS</strong>.
-			</p>
+			<h1 id="domains-heading" class="domains-page__title">{t('domains_title')}</h1>
+			<p class="domains-page__desc">{t('domains_desc')}</p>
 		</div>
 		<div class="domains-page__actions">
 			<Button size="lg" class="rounded-full px-4 font-semibold" onclick={onAdd}>
-				+ Add a domain
+				{t('domains_add')}
 			</Button>
 		</div>
 	</header>
 
-	<DomainTable {domains} {loading} onSelect={onSelect} />
+	<DomainTable
+		{domains}
+		{loading}
+		emptyText={t('domains_empty')}
+		loadingLabel={t('domains_loading')}
+		domainLabel={t('domains_col_domain')}
+		typeLabel={t('domains_col_type')}
+		statusLabel={t('domains_col_status')}
+		onSelect={onSelect}
+	/>
 </section>
 
 <style>
@@ -45,14 +61,14 @@
 		font-size: 1.75rem;
 		font-weight: 600;
 		letter-spacing: -0.03em;
-		color: var(--foreground, #0f172a);
+		color: var(--mdf-foreground);
 	}
 
 	.domains-page__desc {
 		margin: 0;
 		max-width: 36rem;
 		font-size: 0.9375rem;
-		color: var(--muted-foreground, #64748b);
+		color: var(--mdf-muted-foreground);
 	}
 
 	.domains-page__actions {

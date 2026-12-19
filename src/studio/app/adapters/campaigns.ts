@@ -24,6 +24,8 @@ import {
 	runFakeAutomaticSetup
 } from './add-domain';
 import type { DomainAutoPhase, DomainDnsRecord } from '@mdfriday/ui/domains-shared';
+import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,7 +47,7 @@ const historyCampaigns: CampaignRow[] = [
 		sentAtLabel: '12 Mar 2026, 09:40',
 		recipientsCount: 512,
 		status: 'delivered',
-		statusLabel: 'Delivered'
+		statusLabel: undefined
 	},
 	{
 		id: 'camp-2',
@@ -54,7 +56,7 @@ const historyCampaigns: CampaignRow[] = [
 		sentAtLabel: '28 Feb 2026, 16:12',
 		recipientsCount: 388,
 		status: 'delivered',
-		statusLabel: 'Delivered'
+		statusLabel: undefined
 	},
 	{
 		id: 'camp-3',
@@ -63,15 +65,44 @@ const historyCampaigns: CampaignRow[] = [
 		sentAtLabel: '4 Jan 2026, 11:05',
 		recipientsCount: 384,
 		status: 'delivered',
-		statusLabel: 'Delivered'
+		statusLabel: undefined
 	}
 ];
 
 type JobRecord = CampaignJobDetail & {
 	draft: CampaignDraft;
+	plugin: FridayPlugin;
 	listeners: Set<(job: CampaignJobDetail) => void>;
 	timer?: ReturnType<typeof setTimeout>;
 };
+
+function campaignStatusCopy(plugin: FridayPlugin) {
+	return {
+		sending: studioT(plugin, 'campaigns_status_sending'),
+		delivered: studioT(plugin, 'campaigns_status_delivered'),
+		failed: studioT(plugin, 'campaigns_status_failed'),
+		paused: studioT(plugin, 'campaigns_status_paused'),
+		draft: studioT(plugin, 'campaigns_status_draft')
+	};
+}
+
+function localizedSendPhases(plugin: FridayPlugin) {
+	return campaignSendPhases().map((phase) => ({
+		...phase,
+		label:
+			phase.id === 'prepare'
+				? studioT(plugin, 'campaigns_phase_prepare')
+				: phase.id === 'render'
+					? studioT(plugin, 'campaigns_phase_render')
+					: phase.id === 'upload'
+						? studioT(plugin, 'campaigns_phase_upload')
+						: phase.id === 'enqueue'
+							? studioT(plugin, 'campaigns_phase_enqueue')
+							: phase.id === 'deliver'
+								? studioT(plugin, 'campaigns_phase_deliver')
+								: studioT(plugin, 'campaigns_phase_ready')
+	}));
+}
 
 const jobs = new Map<string, JobRecord>();
 const previewUrls = new Map<string, string>();
@@ -101,19 +132,30 @@ function jobToRow(job: JobRecord): CampaignRow {
 		id: job.id,
 		name: job.name,
 		sourceLabel: job.sourceLabel,
-		sentAtLabel: job.status === 'sending' ? 'Sending now' : 'Just now',
+		sentAtLabel:
+			job.status === 'sending'
+				? studioT(job.plugin, 'campaigns_status_sending')
+				: studioT(job.plugin, 'audience_just_now'),
 		recipientsCount: job.delivery.total,
 		status: job.status,
-		statusLabel: campaignStatusLabel(job.status),
+		statusLabel: campaignStatusLabel(job.status, campaignStatusCopy(job.plugin)),
 		delivery: { ...job.delivery }
 	};
 }
 
-export async function loadCampaignOverview(): Promise<CampaignOverview> {
+export async function loadCampaignOverview(plugin: FridayPlugin): Promise<CampaignOverview> {
 	await sleep(120);
 	const live = [...jobs.values()].map(jobToRow);
 	const liveIds = new Set(live.map((c) => c.id));
-	const campaigns = [...live, ...historyCampaigns.filter((c) => !liveIds.has(c.id))];
+	const campaigns = [
+		...live,
+		...historyCampaigns
+			.filter((c) => !liveIds.has(c.id))
+			.map((c) => ({
+				...c,
+				statusLabel: campaignStatusLabel(c.status, campaignStatusCopy(plugin))
+			}))
+	];
 	const deliveredRecipients =
 		campaigns.reduce((sum, c) => sum + (c.status === 'delivered' ? c.recipientsCount : 0), 0) ||
 		1284;
@@ -121,16 +163,16 @@ export async function loadCampaignOverview(): Promise<CampaignOverview> {
 		metrics: [
 			{
 				id: 'sent',
-				label: 'Total sent',
+				label: studioT(plugin, 'campaigns_metric_sent'),
 				value: String(campaigns.filter((c) => c.status !== 'draft').length),
-				hint: 'Campaigns',
+				hint: studioT(plugin, 'campaigns_metric_sent_hint'),
 				tone: 'up'
 			},
 			{
 				id: 'recipients',
-				label: 'Recipients',
+				label: studioT(plugin, 'campaigns_metric_recipients'),
 				value: deliveredRecipients.toLocaleString(),
-				hint: 'Total delivered',
+				hint: studioT(plugin, 'campaigns_metric_recipients_hint'),
 				tone: 'neutral'
 			}
 		],
@@ -185,13 +227,16 @@ function escapeHtml(value: string): string {
 }
 
 function buildPreviewDocument(
+	plugin: FridayPlugin,
 	draft: CampaignDraft,
 	options: CampaignComposerOptions
 ): string {
 	const file = options.files.find((f) => f.id === draft.fileId);
 	const theme = options.themes.find((t) => t.id === draft.themeId);
 	const sender = options.senders.find((s) => s.id === draft.senderId);
-	const title = draft.subject || file?.title || file?.path || 'Untitled';
+	const title = draft.subject || file?.title || file?.path || studioT(plugin, 'campaigns_untitled_subject');
+	const noteTitle = file?.title || file?.path || studioT(plugin, 'campaigns_preview_note_fallback');
+	const body = studioT(plugin, 'campaigns_preview_body', { title: noteTitle });
 	return `<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;font-family:Georgia,serif;color:#111;background:#fff}
 .wrap{padding:28px 24px;max-width:560px;margin:0 auto}
@@ -199,43 +244,44 @@ h1{font-size:22px;line-height:1.3;margin:0 0 12px}
 p{font-size:15px;line-height:1.6;margin:0 0 12px;color:#333}
 .meta{font-size:12px;color:#64748b;margin-bottom:18px}
 </style></head><body><div class="wrap">
-<p class="meta">Theme: ${escapeHtml(theme?.label || '—')} · Source: ${escapeHtml(file?.path || '—')}</p>
+<p class="meta">${escapeHtml(studioT(plugin, 'campaigns_preview_theme'))}: ${escapeHtml(theme?.label || '—')} · ${escapeHtml(studioT(plugin, 'campaigns_preview_source'))}: ${escapeHtml(file?.path || '—')}</p>
 <h1>${escapeHtml(title)}</h1>
-<p>Local preview of <strong>${escapeHtml(file?.title || file?.path || 'note')}</strong> rendered with the selected theme — same pipeline as Agent preview.</p>
-<p>Thanks for reading,<br/>${escapeHtml(sender?.fromName || 'Newsletter')}</p>
+<p>${escapeHtml(body)}</p>
+<p>${escapeHtml(studioT(plugin, 'campaigns_preview_thanks'))}<br/>${escapeHtml(sender?.fromName || studioT(plugin, 'campaigns_from_fallback'))}</p>
 </div></body></html>`;
 }
 
 /** Agent-style local preview: progress callbacks, then a blob URL for the iframe. */
 export async function runFakeEmailPreviewBuild(
+	plugin: FridayPlugin,
 	draft: CampaignDraft,
 	options: CampaignComposerOptions,
 	onProgress?: (pct: number, message: string) => void
 ): Promise<{ url: string }> {
-	if (!draft.fileId || !draft.themeId) throw new Error('Choose a note and theme first.');
+	if (!draft.fileId || !draft.themeId) throw new Error(studioT(plugin, 'campaigns_preview_need_note'));
 	const key = `${draft.fileId}:${draft.themeId}:${draft.subject}`;
 	const existing = previewUrls.get(key);
 	if (existing) {
-		onProgress?.(100, 'Using cached local preview');
+		onProgress?.(100, studioT(plugin, 'campaigns_preview_cached'));
 		return { url: existing };
 	}
 
 	const steps = [
-		{ pct: 12, message: 'Resolving note…' },
-		{ pct: 34, message: 'Loading theme…' },
-		{ pct: 58, message: 'Rendering Markdown…' },
-		{ pct: 78, message: 'Inlining styles for email…' },
-		{ pct: 92, message: 'Starting local preview…' }
+		{ pct: 12, message: studioT(plugin, 'campaigns_preview_resolving') },
+		{ pct: 34, message: studioT(plugin, 'campaigns_preview_loading_theme') },
+		{ pct: 58, message: studioT(plugin, 'campaigns_preview_rendering') },
+		{ pct: 78, message: studioT(plugin, 'campaigns_preview_inlining') },
+		{ pct: 92, message: studioT(plugin, 'campaigns_preview_starting') }
 	];
 	for (const step of steps) {
 		onProgress?.(step.pct, step.message);
 		await sleep(280);
 	}
 
-	const html = buildPreviewDocument(draft, options);
+	const html = buildPreviewDocument(plugin, draft, options);
 	const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
 	previewUrls.set(key, url);
-	onProgress?.(100, 'Local preview ready');
+	onProgress?.(100, studioT(plugin, 'campaigns_preview_ready'));
 	return { url };
 }
 
@@ -276,7 +322,7 @@ async function tickJob(job: JobRecord) {
 		phases[idx] = { ...phases[idx], status: 'running' };
 		job.message =
 			phases[idx].id === 'deliver'
-				? 'Delivering messages…'
+				? studioT(job.plugin, 'campaigns_delivering')
 				: `${phases[idx].label}…`;
 		job.percentage = Math.round((idx / phases.length) * 100);
 		notify(job);
@@ -287,7 +333,12 @@ async function tickJob(job: JobRecord) {
 	if (phases[idx].id === 'deliver') {
 		job.delivery = advanceDelivery(job.delivery, 48);
 		const done = job.delivery.sent + job.delivery.failed >= job.delivery.total;
-		job.message = `Progress: ${job.delivery.sent}/${job.delivery.total} sent · ${job.delivery.delivered} delivered · ${job.delivery.failed} failed`;
+		job.message = studioT(job.plugin, 'campaigns_progress_line', {
+			sent: job.delivery.sent,
+			total: job.delivery.total,
+			delivered: job.delivery.delivered,
+			failed: job.delivery.failed
+		});
 		job.percentage = Math.min(
 			96,
 			Math.round(55 + (job.delivery.sent / Math.max(1, job.delivery.total)) * 40)
@@ -304,7 +355,7 @@ async function tickJob(job: JobRecord) {
 	if (nextPending < 0) {
 		job.status = 'delivered';
 		job.percentage = 100;
-		job.message = 'Campaign complete.';
+		job.message = studioT(job.plugin, 'campaigns_complete');
 		job.delivery = {
 			...job.delivery,
 			queued: 0,
@@ -320,6 +371,7 @@ async function tickJob(job: JobRecord) {
 }
 
 export function startCampaignSendJob(
+	plugin: FridayPlugin,
 	draft: CampaignDraft,
 	options: CampaignComposerOptions
 ): CampaignJobDetail {
@@ -329,16 +381,17 @@ export function startCampaignSendJob(
 	const id = `camp-live-${Date.now()}`;
 	const job: JobRecord = {
 		id,
-		name: draft.name.trim() || draft.subject.trim() || 'Untitled campaign',
-		subject: draft.subject.trim() || 'Untitled',
-		sourceLabel: form?.title || 'Audience',
+		name: draft.name.trim() || draft.subject.trim() || studioT(plugin, 'campaigns_untitled'),
+		subject: draft.subject.trim() || studioT(plugin, 'campaigns_untitled_subject'),
+		sourceLabel: form?.title || studioT(plugin, 'campaigns_audience'),
 		fromEmail: sender?.fromEmail || 'newsletter@example.com',
 		status: 'sending',
-		phases: campaignSendPhases(),
+		phases: localizedSendPhases(plugin),
 		percentage: 0,
-		message: 'Queued for sending…',
+		message: studioT(plugin, 'campaigns_queued'),
 		delivery: emptyDeliveryStats(total),
 		draft: { ...draft },
+		plugin,
 		listeners: new Set()
 	};
 	jobs.set(id, job);
@@ -346,8 +399,8 @@ export function startCampaignSendJob(
 	return snapshotJob(job);
 }
 
-function completedPhases(failed = false): CampaignSendPhase[] {
-	const phases = campaignSendPhases();
+function completedPhases(plugin: FridayPlugin, failed = false): CampaignSendPhase[] {
+	const phases = localizedSendPhases(plugin);
 	if (!failed) {
 		return phases.map((phase) => ({ ...phase, status: 'complete' as const }));
 	}
@@ -363,7 +416,7 @@ function completedPhases(failed = false): CampaignSendPhase[] {
 }
 
 /** History / completed rows are not always in the live job map — materialize for the progress sheet. */
-function rowToJobDetail(row: CampaignRow): CampaignJobDetail {
+function rowToJobDetail(plugin: FridayPlugin, row: CampaignRow): CampaignJobDetail {
 	const failed = row.status === 'failed';
 	const total = row.recipientsCount;
 	const delivery =
@@ -393,18 +446,18 @@ function rowToJobDetail(row: CampaignRow): CampaignJobDetail {
 		sourceLabel: row.sourceLabel,
 		fromEmail: senders[0]?.fromEmail || 'newsletter@mail.example.com',
 		status: row.status,
-		phases: completedPhases(failed),
+		phases: completedPhases(plugin, failed),
 		percentage: 100,
-		message: failed ? 'Campaign failed.' : 'Campaign complete.',
+		message: failed ? studioT(plugin, 'campaigns_status_failed') : studioT(plugin, 'campaigns_complete'),
 		delivery
 	};
 }
 
-export function getCampaignJob(id: string): CampaignJobDetail | null {
+export function getCampaignJob(plugin: FridayPlugin, id: string): CampaignJobDetail | null {
 	const job = jobs.get(id);
 	if (job) return snapshotJob(job);
 	const history = historyCampaigns.find((row) => row.id === id);
-	return history ? rowToJobDetail(history) : null;
+	return history ? rowToJobDetail(plugin, history) : null;
 }
 
 export function subscribeCampaignJob(
@@ -441,6 +494,7 @@ export async function verifySenderOwnership(): Promise<void> {
 }
 
 export async function runSenderAutomaticSetup(
+	plugin: FridayPlugin,
 	hostname: string,
 	handlers: {
 		onProgress: (state: {
@@ -450,7 +504,7 @@ export async function runSenderAutomaticSetup(
 		}) => void;
 	}
 ): Promise<void> {
-	await runFakeAutomaticSetup('email', hostname, handlers);
+	await runFakeAutomaticSetup(plugin, 'email', hostname, handlers);
 }
 
 export function addStudioSender(sender: CampaignSenderOption): CampaignSenderOption {

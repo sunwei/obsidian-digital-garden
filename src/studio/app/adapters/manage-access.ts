@@ -25,6 +25,7 @@ import type {
 } from '@mdfriday/ui/access-shared';
 import type { ManageAccessKeyItem } from '@mdfriday/ui/manage-access';
 import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 import { loadAudiencePeople } from './audience';
 import { loadStudioResources } from './resources';
 
@@ -90,7 +91,14 @@ function catalogFor(projectName: string): KeyRecord[] {
 	return list;
 }
 
-function toItem(key: KeyRecord): ManageAccessKeyItem {
+function localizeExpiry(plugin: FridayPlugin, label: string): string {
+	if (label === 'Never' || label === studioT(plugin, 'access_never')) {
+		return studioT(plugin, 'access_never');
+	}
+	return label;
+}
+
+function toItem(plugin: FridayPlugin, key: KeyRecord): ManageAccessKeyItem {
 	return {
 		id: key.id,
 		label: key.label,
@@ -100,7 +108,7 @@ function toItem(key: KeyRecord): ManageAccessKeyItem {
 		assignedName: key.assignedName,
 		assignedEmail: key.assignedEmail,
 		grantsSummary: [...key.resourceIds],
-		expiresAtLabel: key.expiresAtLabel,
+		expiresAtLabel: localizeExpiry(plugin, key.expiresAtLabel),
 		createdAtLabel: key.createdAtLabel
 	};
 }
@@ -155,9 +163,8 @@ export async function loadStudioAccessKeys(
 	plugin: FridayPlugin,
 	projectName: string
 ): Promise<ManageAccessKeyItem[]> {
-	void plugin;
 	await sleep(140);
-	return catalogFor(projectName).map(toItem);
+	return catalogFor(projectName).map((key) => toItem(plugin, key));
 }
 
 export async function loadStudioAccessEditorOptions(
@@ -169,7 +176,7 @@ export async function loadStudioAccessEditorOptions(
 }> {
 	const [resources, people] = await Promise.all([
 		loadStudioResources(plugin, projectName),
-		loadAudiencePeople()
+		loadAudiencePeople(plugin)
 	]);
 	return {
 		resources: resources.map((r) => ({
@@ -196,17 +203,16 @@ export async function createStudioAccessKey(
 	projectName: string,
 	draft: AccessKeyEditorDraft
 ): Promise<CreateStudioAccessKeyResult> {
-	void plugin;
 	await sleep(520);
 	if (draft.resourceIds.length === 0) {
-		return { ok: false, message: 'Select at least one resource.' };
+		return { ok: false, message: studioT(plugin, 'access_need_resource') };
 	}
 	if (draft.duration === 'expires' && !draft.expiresAt) {
-		return { ok: false, message: 'Pick an expiration date.' };
+		return { ok: false, message: studioT(plugin, 'access_need_expiry') };
 	}
 	const email = draft.personEmail.trim().toLowerCase();
 	if (email && !email.includes('@')) {
-		return { ok: false, message: 'Enter a valid email for the person.' };
+		return { ok: false, message: studioT(plugin, 'access_need_email') };
 	}
 
 	const issued = generateAccessKey();
@@ -221,8 +227,10 @@ export async function createStudioAccessKey(
 		resourceIds: [...draft.resourceIds],
 		grantsSummary: [...draft.resourceIds],
 		expiresAtLabel:
-			draft.duration === 'lifetime' ? 'Never' : draft.expiresAt || 'Never',
-		createdAtLabel: 'Just now'
+			draft.duration === 'lifetime'
+				? studioT(plugin, 'access_never')
+				: draft.expiresAt || studioT(plugin, 'access_never'),
+		createdAtLabel: studioT(plugin, 'audience_just_now')
 	};
 	catalogFor(projectName).unshift(record);
 
@@ -237,7 +245,9 @@ export async function createStudioAccessKey(
 			personName: draft.personName.trim() || undefined,
 			resourceCount: record.resourceIds.length,
 			durationLabel:
-				draft.duration === 'lifetime' ? 'Lifetime access' : `Expires ${draft.expiresAt}`,
+				draft.duration === 'lifetime'
+					? studioT(plugin, 'access_lifetime_access')
+					: studioT(plugin, 'access_expires_on_date', { date: draft.expiresAt }),
 			grantsSummary: [...record.resourceIds]
 		}
 	};
@@ -252,19 +262,18 @@ export async function saveStudioAccessKey(
 	projectName: string,
 	draft: AccessKeyEditorDraft
 ): Promise<SaveStudioAccessKeyResult> {
-	void plugin;
 	await sleep(360);
-	if (!draft.keyId) return { ok: false, message: 'Select a key to update.' };
+	if (!draft.keyId) return { ok: false, message: studioT(plugin, 'access_need_key') };
 	if (draft.resourceIds.length === 0) {
-		return { ok: false, message: 'Select at least one resource.' };
+		return { ok: false, message: studioT(plugin, 'access_need_resource') };
 	}
 	const email = draft.personEmail.trim().toLowerCase();
 	if (email && !email.includes('@')) {
-		return { ok: false, message: 'Enter a valid email for the person.' };
+		return { ok: false, message: studioT(plugin, 'access_need_email') };
 	}
 	const list = catalogFor(projectName);
 	const index = list.findIndex((k) => k.id === draft.keyId);
-	if (index < 0) return { ok: false, message: 'Key not found.' };
+	if (index < 0) return { ok: false, message: studioT(plugin, 'access_key_missing') };
 	const next: KeyRecord = {
 		...list[index]!,
 		resourceIds: [...draft.resourceIds],
@@ -274,7 +283,7 @@ export async function saveStudioAccessKey(
 		label: email || draft.personName.trim() ? keyLabel(draft) : list[index]!.label
 	};
 	list[index] = next;
-	return { ok: true, key: toItem(next) };
+	return { ok: true, key: toItem(plugin, next) };
 }
 
 export function countStudioAccessKeys(projectName: string): number {

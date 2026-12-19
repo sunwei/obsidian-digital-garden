@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { ManagePanel } from '@mdfriday/ui/manage-panel';
 	import { ManageStore, type ManageStoreProductItem } from '@mdfriday/ui/manage-store';
 	import { CreateProductFlow } from '@mdfriday/ui/create-product-flow';
 	import { StoreProductSheet } from '@mdfriday/ui/store-product-sheet';
 	import {
 		emptyCreateProductDraft,
-		productPublishPhases,
 		type CreateProductDraft,
 		type CreateProductMode,
 		type PaymentConnectionSummary,
@@ -28,15 +28,36 @@
 		saveStudioStoreProduct,
 		verifyPaymentCredential
 	} from '../adapters/manage-store';
+	import { studioT } from '../i18n';
+	import {
+		buildProgressCopy,
+		createProductFlowCopy,
+		manageStoreCopy,
+		productResourceChecklistCopy,
+		storeCoverPickerCopy,
+		storeProductSheetCopy
+	} from '../copy';
+	import { localizePublishPhases } from '../adapters/create-product';
 
 	interface Props {
 		plugin: FridayPlugin;
+		i18nTick?: number;
 		app: StudioAppItem;
 		onClose: () => void;
 		onBackToHub: () => void;
 	}
 
-	let { plugin, app, onClose, onBackToHub }: Props = $props();
+	let { plugin, i18nTick = 0, app, onClose, onBackToHub }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const flowCopy = $derived(createProductFlowCopy(t));
+	const checklistCopy = $derived(productResourceChecklistCopy(t));
+	const imagePickerCopy = $derived(storeCoverPickerCopy(t));
+	const progressCopy = $derived(buildProgressCopy(t));
+	const storeCopy = $derived(manageStoreCopy(t));
+	const sheetCopy = $derived(storeProductSheetCopy(t));
 
 	let view = $state<'list' | 'create'>('list');
 	let products = $state<ManageStoreProductItem[]>([]);
@@ -135,9 +156,9 @@
 		error = '';
 		verifyingPayment = true;
 		try {
-			paymentConnection = await verifyPaymentCredential(input);
+			paymentConnection = await verifyPaymentCredential(plugin, input);
 		} catch (err) {
-			const message = err instanceof Error ? err.message : 'Verification failed.';
+			const message = err instanceof Error ? err.message : t('store_verify_failed');
 			error = message;
 			throw err;
 		} finally {
@@ -149,7 +170,7 @@
 		error = '';
 		busy = true;
 		try {
-			const result = await saveProductDraft(draft);
+			const result = await saveProductDraft(plugin, draft);
 			if (result.ok === false) {
 				error = result.message;
 				return;
@@ -164,9 +185,9 @@
 		error = '';
 		busy = true;
 		mode = 'publishing';
-		publishPhases = productPublishPhases(draft.billing !== 'free');
+		publishPhases = localizePublishPhases(plugin, draft.billing !== 'free');
 		publishPercentage = 4;
-		publishMessage = 'Starting publish…';
+		publishMessage = t('store_publish_starting');
 		try {
 			const result = await publishStudioStoreProduct(plugin, app.name, draft, {
 				onProgress: (state) => {
@@ -184,7 +205,7 @@
 			await reloadList();
 			console.log('[studio]', 'manage-store-product-published', app.name, result.productId);
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Publish failed.';
+			error = err instanceof Error ? err.message : t('store_publish_failed');
 			mode = 'edit';
 		} finally {
 			busy = false;
@@ -196,6 +217,10 @@
 	{#if view === 'create'}
 		<div class="manage-store-page__create">
 			<CreateProductFlow
+				copy={flowCopy}
+				{checklistCopy}
+				{imagePickerCopy}
+				{progressCopy}
 				bind:draft
 				{resources}
 				{coverImages}
@@ -216,17 +241,30 @@
 			/>
 		</div>
 	{:else}
-		<ManageStore
-			{products}
-			{loading}
+		<ManagePanel
+			title={t('manage_store')}
+			showIntro={false}
+			showSearch={false}
+			breadcrumbs={[
+				{ label: t('manage'), onclick: onBackToHub },
+				{ label: t('manage_store') }
+			]}
+			closeLabel={t('manage_close')}
+			searchPlaceholder={t('manage_search')}
 			{onClose}
-			{onBackToHub}
-			onNew={openCreate}
-			{onSelect}
-		/>
+		>
+			<ManageStore
+				copy={storeCopy}
+				{products}
+				{loading}
+				onNew={openCreate}
+				{onSelect}
+			/>
+		</ManagePanel>
 	{/if}
 
 	<StoreProductSheet
+		copy={sheetCopy}
 		bind:open={sheetOpen}
 		product={sheetProduct}
 		{resources}

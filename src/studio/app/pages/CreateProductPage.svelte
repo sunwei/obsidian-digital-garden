@@ -2,7 +2,6 @@
 	import { CreateProductFlow } from '@mdfriday/ui/create-product-flow';
 	import {
 		emptyCreateProductDraft,
-		productPublishPhases,
 		type CreateProductDraft,
 		type CreateProductMode,
 		type PaymentConnectionSummary,
@@ -15,17 +14,37 @@
 	import {
 		coverPreviewSrc,
 		loadCreateProductOptions,
+		localizePublishPhases,
 		runPublishProduct,
 		saveProductDraft,
 		verifyPaymentCredential
 	} from '../adapters/create-product';
 
+	import type FridayPlugin from '../../../main';
+	import { studioT } from '../i18n';
+	import {
+		buildProgressCopy,
+		createProductFlowCopy,
+		productResourceChecklistCopy,
+		storeCoverPickerCopy
+	} from '../copy';
+
 	interface Props {
+		plugin: FridayPlugin;
+		i18nTick?: number;
 		onBack: () => void;
 		onPublished?: (productId: string) => void;
 	}
 
-	let { onBack, onPublished }: Props = $props();
+	let { plugin, i18nTick = 0, onBack, onPublished }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const flowCopy = $derived(createProductFlowCopy(t));
+	const checklistCopy = $derived(productResourceChecklistCopy(t));
+	const imagePickerCopy = $derived(storeCoverPickerCopy(t));
+	const progressCopy = $derived(buildProgressCopy(t));
 
 	let draft = $state<CreateProductDraft>(emptyCreateProductDraft());
 	let resources = $state<ProductResourceChoice[]>([]);
@@ -52,7 +71,7 @@
 			})
 			.catch((err) => {
 				console.log('[studio]', 'create-product-options-failed', err);
-				if (!cancelled) error = 'Failed to load product options.';
+				if (!cancelled) error = t('store_create_failed_options');
 			});
 		return () => {
 			cancelled = true;
@@ -66,9 +85,9 @@
 		error = '';
 		verifyingPayment = true;
 		try {
-			paymentConnection = await verifyPaymentCredential(input);
+			paymentConnection = await verifyPaymentCredential(plugin, input);
 		} catch (err) {
-			const message = err instanceof Error ? err.message : 'Verification failed.';
+			const message = err instanceof Error ? err.message : t('store_verify_failed');
 			error = message;
 			throw err;
 		} finally {
@@ -80,7 +99,7 @@
 		error = '';
 		busy = true;
 		try {
-			const result = await saveProductDraft(draft);
+			const result = await saveProductDraft(plugin, draft);
 			if (result.ok === false) {
 				error = result.message;
 				return;
@@ -95,11 +114,11 @@
 		error = '';
 		busy = true;
 		mode = 'publishing';
-		publishPhases = productPublishPhases(draft.billing !== 'free');
+		publishPhases = localizePublishPhases(plugin, draft.billing !== 'free');
 		publishPercentage = 4;
-		publishMessage = 'Starting publish…';
+		publishMessage = t('store_publish_starting');
 		try {
-			const result = await runPublishProduct(draft, {
+			const result = await runPublishProduct(plugin, draft, {
 				onProgress: (state) => {
 					publishPhases = state.phases;
 					publishPercentage = state.percentage;
@@ -114,7 +133,7 @@
 			mode = 'done';
 			onPublished?.(result.productId);
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Publish failed.';
+			error = err instanceof Error ? err.message : t('store_publish_failed');
 			mode = 'edit';
 		} finally {
 			busy = false;
@@ -123,6 +142,10 @@
 </script>
 
 <CreateProductFlow
+	copy={flowCopy}
+	{checklistCopy}
+	{imagePickerCopy}
+	{progressCopy}
 	bind:draft
 	{resources}
 	{coverImages}

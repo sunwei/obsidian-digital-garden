@@ -16,6 +16,7 @@ import type {
 	ManageResourceItem
 } from '@mdfriday/ui/manage-resources';
 import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
@@ -115,7 +116,6 @@ export async function saveStudioResource(
 	projectName: string,
 	draft: ManageResourceDraft
 ): Promise<SaveStudioResourceResult> {
-	void plugin;
 	await sleep(280);
 	const list = catalogFor(projectName);
 	const slug = draft.slug.trim().toLowerCase();
@@ -123,16 +123,16 @@ export async function saveStudioResource(
 
 	if (draft.id) {
 		const index = list.findIndex((item) => item.slug === draft.id);
-		if (index < 0) return { ok: false, message: 'Resource not found.' };
+		if (index < 0) return { ok: false, message: studioT(plugin, 'manage_resources_missing') };
 		list[index] = { ...list[index]!, name };
 		return { ok: true, resource: { ...list[index]! } };
 	}
 
 	if (!SLUG_RE.test(slug)) {
-		return { ok: false, message: 'Id must be lowercase letters, numbers, or hyphens (max 48).' };
+		return { ok: false, message: studioT(plugin, 'manage_resources_slug_invalid') };
 	}
 	if (list.some((item) => item.slug === slug)) {
-		return { ok: false, message: 'A resource with this id already exists.' };
+		return { ok: false, message: studioT(plugin, 'manage_resources_exists') };
 	}
 
 	const created: ManageResourceItem = {

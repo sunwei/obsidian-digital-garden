@@ -3,36 +3,38 @@
  * Mirrors access-service list keys + person-centric grants aggregation.
  */
 import type { AccessOverview } from '@mdfriday/ui/access-shared';
+import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function loadAccessOverview(): Promise<AccessOverview> {
+export async function loadAccessOverview(plugin: FridayPlugin): Promise<AccessOverview> {
 	await sleep(140);
 	return {
 		metrics: [
 			{
 				id: 'people',
-				label: 'People with Access',
+				label: studioT(plugin, 'access_metric_people'),
 				value: '185',
-				hint: 'Unique people'
+				hint: studioT(plugin, 'access_metric_people_hint')
 			},
 			{
 				id: 'grants',
-				label: 'Active Grants',
+				label: studioT(plugin, 'access_metric_grants'),
 				value: '342',
-				hint: 'Resource permissions'
+				hint: studioT(plugin, 'access_metric_grants_hint')
 			},
 			{
 				id: 'keys',
-				label: 'Active Keys',
+				label: studioT(plugin, 'access_metric_keys'),
 				value: '216',
-				hint: 'Valid credentials'
+				hint: studioT(plugin, 'access_metric_keys_hint')
 			},
 			{
 				id: 'expiring',
-				label: 'Expiring Soon',
+				label: studioT(plugin, 'access_metric_expiring'),
 				value: '8',
-				hint: 'Next 30 days',
+				hint: studioT(plugin, 'access_metric_expiring_hint'),
 				tone: 'down'
 			}
 		],
@@ -42,9 +44,12 @@ export async function loadAccessOverview(): Promise<AccessOverview> {
 				personName: 'Alex Chen',
 				personEmail: 'alex@example.com',
 				resourcesTitle: 'Digital Garden Masterclass',
-				resourcesDetail: '3 Resources · member-guide + library + welcome',
+				resourcesDetail: studioT(plugin, 'access_resources_detail_many', {
+					count: 3,
+					slugs: 'member-guide + library + welcome'
+				}),
 				keyCount: 2,
-				sourceLabel: 'Product Purchase',
+				sourceLabel: studioT(plugin, 'access_source_purchase'),
 				grantedAtLabel: '17 Dec 2026',
 				status: 'active'
 			},
@@ -53,9 +58,12 @@ export async function loadAccessOverview(): Promise<AccessOverview> {
 				personName: 'Jordan Blake',
 				personEmail: 'jordan@studio.test',
 				resourcesTitle: 'VIP Membership',
-				resourcesDetail: '5 Resources · vip + library + essays',
+				resourcesDetail: studioT(plugin, 'access_resources_detail_many', {
+					count: 5,
+					slugs: 'vip + library + essays'
+				}),
 				keyCount: 1,
-				sourceLabel: 'Product Purchase',
+				sourceLabel: studioT(plugin, 'access_source_purchase'),
 				grantedAtLabel: '12 Dec 2026',
 				status: 'expiring_soon'
 			},
@@ -63,9 +71,11 @@ export async function loadAccessOverview(): Promise<AccessOverview> {
 				id: 'g-sam-manual',
 				personEmail: 'sam.lee@newsletter.test',
 				resourcesTitle: 'Essay pack',
-				resourcesDetail: '1 Resource · essay-pack',
+				resourcesDetail: studioT(plugin, 'access_resources_detail_one', {
+					slugs: 'essay-pack'
+				}),
 				keyCount: 1,
-				sourceLabel: 'Manual Grant',
+				sourceLabel: studioT(plugin, 'access_source_manual_grant'),
 				grantedAtLabel: '4 Dec 2026',
 				status: 'active'
 			},
@@ -74,9 +84,11 @@ export async function loadAccessOverview(): Promise<AccessOverview> {
 				personName: 'Morgan Lee',
 				personEmail: 'morgan@example.com',
 				resourcesTitle: 'Publish templates',
-				resourcesDetail: '1 Resource · templates',
+				resourcesDetail: studioT(plugin, 'access_resources_detail_one', {
+					slugs: 'templates'
+				}),
 				keyCount: 0,
-				sourceLabel: 'Manual Grant',
+				sourceLabel: studioT(plugin, 'access_source_manual_grant'),
 				grantedAtLabel: '18 Dec 2026',
 				status: 'pending'
 			}
@@ -103,7 +115,7 @@ export async function loadAccessOverview(): Promise<AccessOverview> {
 				assignedName: 'Alex Chen',
 				assignedEmail: 'alex@example.com',
 				grantsSummary: ['welcome'],
-				expiresAtLabel: 'Never',
+				expiresAtLabel: studioT(plugin, 'access_never'),
 				createdAtLabel: '10 Dec 2026'
 			},
 			{
@@ -138,7 +150,7 @@ export async function loadAccessOverview(): Promise<AccessOverview> {
 				assignedName: null,
 				assignedEmail: null,
 				grantsSummary: ['templates'],
-				expiresAtLabel: 'Never',
+				expiresAtLabel: studioT(plugin, 'access_never'),
 				createdAtLabel: '18 Dec 2026'
 			},
 			{

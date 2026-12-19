@@ -1,4 +1,5 @@
 import type { TranslationNamespace } from "../types";
+import { studioEn } from "./studio-en";
 
 /**
  * English translations (default language)
@@ -771,4 +772,5 @@ export const en = {
 		site_assets_cleared: "Site assets cleared",
 		content_path_missing: "Path not found in vault",
 	},
+	studio: studioEn,
 } as unknown as TranslationNamespace;

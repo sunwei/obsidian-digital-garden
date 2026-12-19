@@ -1,6 +1,7 @@
 import type { ManageThemeFilter, ManageThemeItem } from '@mdfriday/ui/manage-theme';
 import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 import { resolveSiteBaseUrl } from '../../../cloudflare-env';
 import { themeApiService } from '../../../theme/themeApiService';
 import { buildThemeConfigPatch } from '../../../theme/theme-config';
@@ -53,7 +54,7 @@ function toThemeItem(entry: CatalogEntry): ManageThemeItem {
 	};
 }
 
-export function filtersFromThemes(themes: CatalogEntry[]): ManageThemeFilter[] {
+export function filtersFromThemes(plugin: FridayPlugin, themes: CatalogEntry[]): ManageThemeFilter[] {
 	const kinds = new Set<string>();
 	for (const theme of themes) {
 		for (const kind of theme.kinds) {
@@ -62,7 +63,10 @@ export function filtersFromThemes(themes: CatalogEntry[]): ManageThemeFilter[] {
 	}
 	const extra = [...kinds].filter((kind) => !PREFERRED_KINDS.includes(kind)).sort();
 	const ordered = [...PREFERRED_KINDS.filter((kind) => kinds.has(kind)), ...extra];
-	return [{ id: 'all', label: 'All' }, ...ordered.map((id) => ({ id, label: titleCaseKind(id) }))];
+	return [
+		{ id: 'all', label: studioT(plugin, 'manage_theme_filter_all') },
+		...ordered.map((id) => ({ id, label: titleCaseKind(id) }))
+	];
 }
 
 async function resolveCurrentTheme(
@@ -96,7 +100,7 @@ export async function loadStudioThemes(
 	const current = await resolveCurrentTheme(plugin, projectName);
 	return {
 		themes: catalog.map(toThemeItem),
-		filters: filtersFromThemes(catalog),
+		filters: filtersFromThemes(plugin, catalog),
 		selectedId: current?.slug ?? ''
 	};
 }
@@ -117,18 +121,18 @@ export async function applyStudioTheme(
 ): Promise<boolean> {
 	const mgr = plugin.projectServiceManager;
 	if (!mgr) {
-		new Notice('Project service unavailable');
+		new Notice(studioT(plugin, 'project_unavailable'));
 		return false;
 	}
 	plugin.currentProjectName = projectName;
 	try {
 		const theme = await themeApiService.getThemeBySlug(themeId, plugin);
 		if (!theme) {
-			new Notice('Theme not found');
+			new Notice(studioT(plugin, 'theme_not_found'));
 			return false;
 		}
 		if (!theme.packUrl) {
-			new Notice(`Theme "${theme.name}" is locked`);
+			new Notice(studioT(plugin, 'theme_locked', { name: theme.name }));
 			return false;
 		}
 		const config = await mgr.getConfig(projectName);
@@ -138,7 +142,7 @@ export async function applyStudioTheme(
 		const markdown = { ...asRecord(config.markdown), useInternalRenderer: true };
 		const markdownOk = await mgr.saveConfig(projectName, 'markdown', markdown);
 		if (!moduleOk || !paramsOk || !markdownOk) {
-			new Notice('Could not apply theme');
+			new Notice(studioT(plugin, 'theme_apply_failed'));
 			return false;
 		}
 		await mgr.syncUserStaticConfig(projectName, theme);
@@ -146,7 +150,7 @@ export async function applyStudioTheme(
 		return true;
 	} catch (error) {
 		console.log('[studio]', 'theme-apply-failed', error);
-		new Notice(error instanceof Error ? error.message : 'Could not apply theme');
+		new Notice(error instanceof Error ? error.message : studioT(plugin, 'theme_apply_failed'));
 		return false;
 	}
 }

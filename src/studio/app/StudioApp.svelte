@@ -24,6 +24,7 @@
 	import AgentAppPage from './pages/AgentAppPage.svelte';
 	import { listStudioApps, type StudioAppItem } from './adapters/projects';
 	import { listStudioDomains } from './adapters/domains';
+	import { studioT } from './i18n';
 
 	interface Props {
 		plugin: FridayPlugin;
@@ -37,15 +38,8 @@
 	type StoreView = { name: 'list' } | { name: 'create' };
 	type AccessView = { name: 'list' } | { name: 'grant' };
 
-	const BUSINESS_TITLES: Record<StudioTopbarBusinessNav, string> = {
-		audience: 'Audience',
-		campaigns: 'Campaigns',
-		store: 'Store',
-		access: 'Access'
-	};
-
 	function isBusinessNav(key: StudioTopbarNav): key is StudioTopbarBusinessNav {
-		return key in BUSINESS_TITLES;
+		return key === 'audience' || key === 'campaigns' || key === 'store' || key === 'access';
 	}
 
 	let nav = $state<StudioTopbarNav>('apps');
@@ -68,6 +62,46 @@
 	let userInitials = $state('G');
 	let claimPollTimer: ReturnType<typeof setInterval> | null = null;
 	let claimPollUntil = 0;
+	let i18nTick = $state(0);
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const topbarCopy = $derived({
+		apps: t('nav_apps'),
+		domains: t('nav_domains'),
+		business: t('nav_business'),
+		audience: t('nav_audience'),
+		campaigns: t('nav_campaigns'),
+		store: t('nav_store'),
+		access: t('nav_access'),
+		primaryNav: t('nav_primary'),
+		activity: t('nav_activity'),
+		search: t('nav_search'),
+		login: t('nav_login'),
+		upgrade: t('nav_upgrade'),
+		profile: t('nav_profile'),
+		brandHome: t('nav_brand_home')
+	});
+	const profileCopy = $derived({
+		theme: t('theme'),
+		system: t('theme_system'),
+		light: t('theme_light'),
+		dark: t('theme_dark'),
+		appearance: t('theme_appearance'),
+		menu: t('menu'),
+		more: t('menu_more'),
+		session: t('menu_session'),
+		logout: t('logout'),
+		userSettings: t('user_settings'),
+		teamSettings: t('team_settings'),
+		billing: t('billing'),
+		keyboardShortcuts: t('keyboard_shortcuts'),
+		gettingStarted: t('getting_started'),
+		news: t('news'),
+		docs: t('docs'),
+		support: t('support')
+	});
 
 	function initialsFrom(name: string): string {
 		return (
@@ -85,12 +119,12 @@
 		authStatus = signedIn ? 'authenticated' : 'guest';
 		if (signedIn) {
 			userEmail = plugin.settings.mdfAccountEmail || '';
-			userName = plugin.settings.storeProfile.displayName || userEmail || 'User';
+			userName = plugin.settings.storeProfile.displayName || userEmail || t('user');
 			userInitials = initialsFrom(userName);
 			return;
 		}
 		userEmail = '';
-		userName = 'Guest';
+		userName = t('guest');
 		userInitials = 'G';
 	}
 
@@ -178,6 +212,10 @@
 			void syncFromHost();
 		};
 		window.addEventListener('focus', onFocus);
+		const langRef = plugin.app.workspace.on('friday:language-changed', () => {
+			i18nTick += 1;
+			syncAuthFromPlugin();
+		});
 		void (async () => {
 			await ensureGuestSession();
 			await refreshApps();
@@ -185,6 +223,7 @@
 		return () => {
 			stopClaimPoll();
 			window.removeEventListener('focus', onFocus);
+			plugin.app.workspace.offref(langRef);
 			if (plugin.studioComponent?.onAccountUpdated) {
 				plugin.studioComponent = undefined;
 			}
@@ -251,6 +290,7 @@
 	{#if activeApp}
 		<AgentAppPage
 			{plugin}
+			{i18nTick}
 			app={activeApp}
 			{apps}
 			{authStatus}
@@ -279,6 +319,8 @@
 			{userName}
 			{userEmail}
 			{userInitials}
+			copy={topbarCopy}
+			{profileCopy}
 			bind:appearance
 			onBrandClick={() => navigate('apps')}
 			onNavigate={navigate}
@@ -291,6 +333,8 @@
 		<main class="studio-main">
 			{#if nav === 'apps'}
 				<AppsHomePage
+					{plugin}
+					{i18nTick}
 					{apps}
 					loading={appsLoading}
 					onFavorite={(id) => {
@@ -301,6 +345,8 @@
 				/>
 			{:else if nav === 'domains' && domainsView === 'add'}
 				<AddDomainPage
+					{plugin}
+					{i18nTick}
 					onBack={closeAddDomain}
 					onComplete={(result) => {
 						stub('add-domain-done', result);
@@ -309,6 +355,8 @@
 				/>
 			{:else if nav === 'domains'}
 				<DomainsHomePage
+					{plugin}
+					{i18nTick}
 					{domains}
 					loading={domainsLoading || !domainsLoaded}
 					onAdd={openAddDomain}
@@ -316,46 +364,60 @@
 				/>
 			{:else if nav === 'audience' && audienceView.name === 'person'}
 				<AudiencePersonPage
+					{plugin}
+					{i18nTick}
 					personId={audienceView.personId}
 					onBack={() => (audienceView = { name: 'list' })}
 				/>
 			{:else if nav === 'audience'}
 				<AudienceHomePage
+					{plugin}
+					{i18nTick}
 					onSelectPerson={(person) => {
 						audienceView = { name: 'person', personId: person.id };
 					}}
 				/>
 			{:else if nav === 'campaigns' && campaignsView.name === 'compose'}
 				<CampaignComposerPage
+					{plugin}
+					{i18nTick}
 					onBack={() => (campaignsView = { name: 'list' })}
 					onComplete={() => stub('campaign-sent')}
 				/>
 			{:else if nav === 'campaigns'}
 				<CampaignsHomePage
+					{plugin}
+					{i18nTick}
 					onNew={() => (campaignsView = { name: 'compose' })}
 					onSelect={(campaign) => stub('open-campaign', campaign.id)}
 				/>
 			{:else if nav === 'store' && storeView.name === 'create'}
 				<CreateProductPage
+					{plugin}
+					{i18nTick}
 					onBack={() => (storeView = { name: 'list' })}
 					onPublished={(productId) => stub('product-published', productId)}
 				/>
 			{:else if nav === 'store'}
-				<StoreHomePage onNew={() => (storeView = { name: 'create' })} />
+				<StoreHomePage {plugin} {i18nTick} onNew={() => (storeView = { name: 'create' })} />
 			{:else if nav === 'access' && accessView.name === 'grant'}
 				<GrantAccessPage
+					{plugin}
+					{i18nTick}
 					onBack={() => (accessView = { name: 'list' })}
 					onCreated={(result) => stub('access-key-created', result.keyId)}
 				/>
 			{:else if nav === 'access'}
 				<AccessHomePage
+					{plugin}
+					{i18nTick}
 					onGrantAccess={() => (accessView = { name: 'grant' })}
 					onKeyAction={(action, key) => stub('key-action', { action, keyId: key.id })}
 				/>
 			{:else if isBusinessNav(nav)}
-				<section class="studio-placeholder" aria-label={BUSINESS_TITLES[nav]}>
-					<h1 class="studio-placeholder__title">{BUSINESS_TITLES[nav]}</h1>
-					<p class="studio-placeholder__desc">Coming soon — UI wiring only for now.</p>
+				<section class="studio-placeholder" aria-label={t(`nav_${nav}`)}>
+					<h1 class="studio-placeholder__title">{t(`nav_${nav}`)}</h1>
+					<p class="studio-placeholder__desc">{t('coming_soon')}</p>
 				</section>
 			{/if}
 		</main>
@@ -368,8 +430,8 @@
 		flex-direction: column;
 		height: 100%;
 		min-height: 0;
-		background: var(--background, #fff);
-		color: var(--foreground, #0f172a);
+		background: var(--mdf-background);
+		color: var(--mdf-foreground);
 	}
 
 	.studio-main {
@@ -395,7 +457,7 @@
 	.studio-placeholder__desc {
 		margin: 0;
 		font-size: 0.9375rem;
-		color: var(--muted-foreground, #64748b);
+		color: var(--mdf-muted-foreground);
 	}
 
 	@media (min-width: 640px) {

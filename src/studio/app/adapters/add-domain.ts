@@ -9,6 +9,8 @@ import {
 	type DomainPurpose
 } from '@mdfriday/ui/domains-shared';
 import type { AddDomainChoice } from '@mdfriday/ui/add-domain-flow';
+import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -75,18 +77,19 @@ export type FakeAutoProgressHandlers = {
 
 /** Drive automatic setup phases with fake timings for UI development. */
 export async function runFakeAutomaticSetup(
+	plugin: FridayPlugin,
 	purpose: DomainPurpose,
 	hostname: string,
 	handlers: FakeAutoProgressHandlers
 ): Promise<void> {
 	const phases = automaticPhasesFor(purpose);
 	const messages: Record<string, string> = {
-		register: `Registering ${hostname}…`,
-		records: 'Preparing DNS records…',
-		apply: 'Writing DNS through the provider API…',
-		verify: 'Checking ownership…',
-		cert: 'Requesting SSL certificate…',
-		ready: 'Domain is ready.'
+		register: studioT(plugin, 'add_domain_progress_register', { hostname }),
+		records: studioT(plugin, 'add_domain_progress_records'),
+		apply: studioT(plugin, 'add_domain_progress_apply'),
+		verify: studioT(plugin, 'add_domain_progress_verify'),
+		cert: studioT(plugin, 'add_domain_progress_cert'),
+		ready: studioT(plugin, 'add_domain_progress_ready')
 	};
 
 	for (let i = 0; i < phases.length; i++) {
@@ -102,7 +105,7 @@ export async function runFakeAutomaticSetup(
 		handlers.onProgress({
 			phases: running,
 			percentage: Math.round((i / phases.length) * 100),
-			message: messages[phases[i].id] ?? 'Working…'
+			message: messages[phases[i].id] ?? studioT(plugin, 'add_domain_working_generic')
 		});
 		await sleep(phases[i].id === 'cert' ? 700 : 420);
 	}

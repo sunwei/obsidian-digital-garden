@@ -5,6 +5,7 @@ import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
 import { brandPathForUi, userBrandPath } from '../../../branding/brand-path';
 import { listVaultImageChoices, vaultImageSrc } from '../../../branding/pick-vault-image';
+import { studioT } from '../i18n';
 
 export type StudioBranding = {
 	title: string;
@@ -74,10 +75,10 @@ function serializeNavLinks(links: NavLinkItem[]): Array<{ title: string; url: st
 		.filter((link) => link.title && link.url);
 }
 
-function rejectReservedBrand(path: string): boolean {
+function rejectReservedBrand(plugin: FridayPlugin, path: string): boolean {
 	if (!path) return true;
 	if (userBrandPath(path)) return true;
-	new Notice('Put the image in a folder. favicon.svg at the vault root is the theme default.');
+	new Notice(studioT(plugin, 'branding_image_folder'));
 	return false;
 }
 
@@ -88,10 +89,10 @@ export async function saveStudioBranding(
 ): Promise<boolean> {
 	const mgr = plugin.projectServiceManager;
 	if (!mgr) {
-		new Notice('Project service unavailable');
+		new Notice(studioT(plugin, 'project_unavailable'));
 		return false;
 	}
-	if (!rejectReservedBrand(value.logoPath) || !rejectReservedBrand(value.faviconPath)) {
+	if (!rejectReservedBrand(plugin, value.logoPath) || !rejectReservedBrand(plugin, value.faviconPath)) {
 		return false;
 	}
 	try {
@@ -103,14 +104,14 @@ export async function saveStudioBranding(
 		const titleOk = await mgr.saveConfig(projectName, 'title', value.title);
 		const paramsOk = await mgr.saveConfig(projectName, 'params', params);
 		if (!titleOk || !paramsOk) {
-			new Notice('Could not save branding');
+			new Notice(studioT(plugin, 'branding_save_failed'));
 			return false;
 		}
 		console.log('[studio]', 'branding-save', projectName);
 		return true;
 	} catch (error) {
 		console.log('[studio]', 'branding-save-failed', error);
-		new Notice(error instanceof Error ? error.message : 'Could not save branding');
+		new Notice(error instanceof Error ? error.message : studioT(plugin, 'branding_save_failed'));
 		return false;
 	}
 }

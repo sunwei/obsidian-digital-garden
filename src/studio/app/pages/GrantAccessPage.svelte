@@ -11,12 +11,24 @@
 		loadGrantAccessOptions
 	} from '../adapters/grant-access';
 
+	import type FridayPlugin from '../../../main';
+	import { studioT } from '../i18n';
+	import { accessKeyEditorCopy, productResourceChecklistCopy } from '../copy';
+
 	interface Props {
+		plugin: FridayPlugin;
+		i18nTick?: number;
 		onBack: () => void;
 		onCreated?: (result: GrantAccessResult) => void;
 	}
 
-	let { onBack, onCreated }: Props = $props();
+	let { plugin, i18nTick = 0, onBack, onCreated }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const editorCopy = $derived(accessKeyEditorCopy(t));
+	const checklistCopy = $derived(productResourceChecklistCopy(t));
 
 	let people = $state<AccessPersonSuggestion[]>([]);
 	let resources = $state<AccessResourceChoice[]>([]);
@@ -34,7 +46,7 @@
 			})
 			.catch((err) => {
 				console.log('[studio]', 'grant-options-failed', err);
-				if (!cancelled) error = 'Failed to load grant options.';
+				if (!cancelled) error = t('access_grant_failed_options');
 			});
 		return () => {
 			cancelled = true;
@@ -45,7 +57,7 @@
 		busy = true;
 		error = '';
 		try {
-			const created = await createGrantedAccessKey(draft);
+			const created = await createGrantedAccessKey(plugin, draft);
 			if (created.ok === false) {
 				error = created.message;
 				return;
@@ -54,7 +66,7 @@
 			onCreated?.(created.result);
 			console.log('[studio]', 'access-key-created', created.result.keyId);
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Could not create access key.';
+			error = err instanceof Error ? err.message : t('access_create_failed');
 		} finally {
 			busy = false;
 		}
@@ -66,12 +78,14 @@
 			console.log('[studio]', 'access-secret-copied');
 		} catch (err) {
 			console.log('[studio]', 'access-secret-copy-failed', err);
-			error = 'Could not copy secret to clipboard.';
+			error = t('access_copy_secret_failed');
 		}
 	}
 </script>
 
 <GrantAccessFlow
+	copy={editorCopy}
+	{checklistCopy}
 	{people}
 	{resources}
 	{busy}

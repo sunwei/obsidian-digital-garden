@@ -35,6 +35,7 @@ export type TranslationNamespace = {
 	info?: Record<string, string>;
 	chat?: Record<string, string>;
 	commands?: Record<string, string>;
+	studio?: Record<string, string>;
 };
 
 /**

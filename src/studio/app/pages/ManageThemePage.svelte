@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ManagePanel } from '@mdfriday/ui/manage-panel';
 	import {
 		ManageTheme,
 		type ManageThemeFilter,
@@ -11,18 +12,26 @@
 		loadStudioThemes,
 		previewStudioTheme
 	} from '../adapters/theme';
+	import { studioT } from '../i18n';
+	import { manageThemeCopy } from '../copy';
 
 	interface Props {
 		plugin: FridayPlugin;
+		i18nTick?: number;
 		app: StudioAppItem;
 		onClose: () => void;
 		onBackToHub: () => void;
 	}
 
-	let { plugin, app, onClose, onBackToHub }: Props = $props();
+	let { plugin, i18nTick = 0, app, onClose, onBackToHub }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const themeCopy = $derived(manageThemeCopy(t));
 
 	let themes = $state<ManageThemeItem[]>([]);
-	let filters = $state<ManageThemeFilter[]>([{ id: 'all', label: 'All' }]);
+	let filters = $state<ManageThemeFilter[]>([]);
 	let selectedId = $state('');
 	let loading = $state(true);
 	let applyingId = $state<string | null>(null);
@@ -78,14 +87,26 @@
 	}
 </script>
 
-<ManageTheme
-	{themes}
-	{filters}
-	{selectedId}
-	{loading}
-	{applyingId}
+<ManagePanel
+	title={t('manage_theme')}
+	showIntro={false}
+	showSearch={false}
+	breadcrumbs={[
+		{ label: t('manage'), onclick: onBackToHub },
+		{ label: t('manage_theme') }
+	]}
+	closeLabel={t('manage_close')}
+	searchPlaceholder={t('manage_search')}
 	{onClose}
-	{onBackToHub}
-	{onSelect}
-	{onPreview}
-/>
+>
+	<ManageTheme
+		copy={themeCopy}
+		{themes}
+		{filters}
+		{selectedId}
+		{loading}
+		{applyingId}
+		{onSelect}
+		{onPreview}
+	/>
+</ManagePanel>

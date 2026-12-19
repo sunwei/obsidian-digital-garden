@@ -1,4 +1,5 @@
 import type { TranslationNamespace } from "../types";
+import { studioZhCn } from "./studio-zh-cn";
 
 /**
  * Simplified Chinese translations
@@ -771,4 +772,5 @@ export const zhCn = {
 		site_assets_cleared: "站点资源已清除",
 		content_path_missing: "在库中找不到该路径",
 	},
+	studio: studioZhCn,
 } as unknown as TranslationNamespace;

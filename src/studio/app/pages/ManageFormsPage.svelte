@@ -1,18 +1,27 @@
 <script lang="ts">
+	import { ManagePanel } from '@mdfriday/ui/manage-panel';
 	import { ManageForms, type ManageFormDraft, type ManageFormItem } from '@mdfriday/ui/manage-forms';
 	import { Notice } from 'obsidian';
 	import type FridayPlugin from '../../../main';
 	import type { StudioAppItem } from '../adapters/projects';
 	import { loadStudioForms, saveStudioForm } from '../adapters/forms';
+	import { studioT } from '../i18n';
+	import { manageFormsCopy } from '../copy';
 
 	interface Props {
 		plugin: FridayPlugin;
+		i18nTick?: number;
 		app: StudioAppItem;
 		onClose: () => void;
 		onBackToHub: () => void;
 	}
 
-	let { plugin, app, onClose, onBackToHub }: Props = $props();
+	let { plugin, i18nTick = 0, app, onClose, onBackToHub }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const formsCopy = $derived(manageFormsCopy(t));
 
 	let forms = $state<ManageFormItem[]>([]);
 	let loading = $state(true);
@@ -62,18 +71,30 @@
 
 	function onCopyId(id: string) {
 		void navigator.clipboard.writeText(id).then(
-			() => new Notice('Form ID copied'),
-			() => new Notice('Could not copy form ID')
+			() => new Notice(t('manage_forms_id_copied')),
+			() => new Notice(t('manage_forms_id_copy_failed'))
 		);
 	}
 </script>
 
-<ManageForms
-	{forms}
-	{loading}
-	{saving}
+<ManagePanel
+	title={t('manage_forms')}
+	showIntro={false}
+	showSearch={false}
+	breadcrumbs={[
+		{ label: t('manage'), onclick: onBackToHub },
+		{ label: t('manage_forms') }
+	]}
+	closeLabel={t('manage_close')}
+	searchPlaceholder={t('manage_search')}
 	{onClose}
-	{onBackToHub}
-	{onSave}
-	{onCopyId}
-/>
+>
+	<ManageForms
+		copy={formsCopy}
+		{forms}
+		{loading}
+		{saving}
+		{onSave}
+		{onCopyId}
+	/>
+</ManagePanel>

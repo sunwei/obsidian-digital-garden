@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ManagePanel } from '@mdfriday/ui/manage-panel';
 	import {
 		ManageResources,
 		type ManageResourceDraft,
@@ -8,15 +9,23 @@
 	import type FridayPlugin from '../../../main';
 	import type { StudioAppItem } from '../adapters/projects';
 	import { loadStudioResources, saveStudioResource } from '../adapters/resources';
+	import { studioT } from '../i18n';
+	import { manageResourcesCopy } from '../copy';
 
 	interface Props {
 		plugin: FridayPlugin;
+		i18nTick?: number;
 		app: StudioAppItem;
 		onClose: () => void;
 		onBackToHub: () => void;
 	}
 
-	let { plugin, app, onClose, onBackToHub }: Props = $props();
+	let { plugin, i18nTick = 0, app, onClose, onBackToHub }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const resourcesCopy = $derived(manageResourcesCopy(t));
 
 	let resources = $state<ManageResourceItem[]>([]);
 	let loading = $state(true);
@@ -45,7 +54,7 @@
 				console.log('[studio]', 'resources-load-failed', err);
 				if (cancelled || id !== appId) return;
 				resources = [];
-				error = 'Failed to load resources.';
+				error = t('manage_resources_load_failed');
 			})
 			.finally(() => {
 				if (!cancelled && id === appId) loading = false;
@@ -74,19 +83,31 @@
 
 	function onCopyId(slug: string) {
 		void navigator.clipboard.writeText(slug).then(
-			() => new Notice('Resource id copied'),
-			() => new Notice('Could not copy resource id')
+			() => new Notice(t('manage_resources_id_copied')),
+			() => new Notice(t('manage_resources_id_copy_failed'))
 		);
 	}
 </script>
 
-<ManageResources
-	{resources}
-	{loading}
-	{saving}
-	{error}
+<ManagePanel
+	title={t('manage_resources')}
+	showIntro={false}
+	showSearch={false}
+	breadcrumbs={[
+		{ label: t('manage'), onclick: onBackToHub },
+		{ label: t('manage_resources') }
+	]}
+	closeLabel={t('manage_close')}
+	searchPlaceholder={t('manage_search')}
 	{onClose}
-	{onBackToHub}
-	{onSave}
-	{onCopyId}
-/>
+>
+	<ManageResources
+		copy={resourcesCopy}
+		{resources}
+		{loading}
+		{saving}
+		{error}
+		{onSave}
+		{onCopyId}
+	/>
+</ManagePanel>

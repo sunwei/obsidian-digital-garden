@@ -12,6 +12,8 @@ import type {
 	ProductResourceChoice
 } from '@mdfriday/ui/store-shared';
 import { productPublishPhases } from '@mdfriday/ui/store-shared';
+import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -111,20 +113,23 @@ export async function loadCreateProductOptions(): Promise<CreateProductOptions> 
 	};
 }
 
-export async function verifyPaymentCredential(input: {
-	provider: PaymentProviderId;
-	credential: PaymentCredentialDraft;
-}): Promise<PaymentConnectionSummary> {
+export async function verifyPaymentCredential(
+	plugin: FridayPlugin,
+	input: {
+		provider: PaymentProviderId;
+		credential: PaymentCredentialDraft;
+	}
+): Promise<PaymentConnectionSummary> {
 	await sleep(650);
 	const apiKey = (input.credential.values.apiKey ?? '').trim();
-	if (!apiKey) throw new Error('API key is required.');
-	if (apiKey.length < 8) throw new Error('API key looks too short.');
+	if (!apiKey) throw new Error(studioT(plugin, 'store_need_api_key'));
+	if (apiKey.length < 8) throw new Error(studioT(plugin, 'store_api_key_short'));
 	const mode = input.credential.values.mode === 'live' ? 'live' : 'test';
 	paymentConnection = {
 		id: `pay-${Date.now()}`,
 		providerId: input.provider,
 		providerLabel: input.provider === 'creem' ? 'Creem' : input.provider,
-		modeLabel: mode === 'live' ? 'Live mode' : 'Test mode'
+		modeLabel: mode === 'live' ? studioT(plugin, 'store_mode_live') : studioT(plugin, 'store_mode_test')
 	};
 	return { ...paymentConnection };
 }
@@ -133,21 +138,24 @@ export type CreateProductResult =
 	| { ok: true; productId: string }
 	| { ok: false; message: string };
 
-export async function saveProductDraft(draft: CreateProductDraft): Promise<CreateProductResult> {
+export async function saveProductDraft(
+	plugin: FridayPlugin,
+	draft: CreateProductDraft
+): Promise<CreateProductResult> {
 	await sleep(350);
-	if (!draft.name.trim()) return { ok: false, message: 'Product name is required.' };
+	if (!draft.name.trim()) return { ok: false, message: studioT(plugin, 'store_need_name') };
 	return { ok: true, productId: `draft-${Date.now()}` };
 }
 
-function validateDraft(draft: CreateProductDraft): string | null {
-	if (!draft.name.trim()) return 'Product name is required.';
+function validateDraft(plugin: FridayPlugin, draft: CreateProductDraft): string | null {
+	if (!draft.name.trim()) return studioT(plugin, 'store_need_name');
 	if (!draft.grantAll && draft.resourceIds.length === 0) {
-		return 'Select at least one resource, or grant all.';
+		return studioT(plugin, 'store_need_resources');
 	}
 	if (draft.billing !== 'free') {
 		const major = Number(draft.amount);
-		if (!Number.isFinite(major) || major < 1) return 'Enter a price of at least 1.00.';
-		if (!paymentConnection) return 'Connect and verify a payment provider first.';
+		if (!Number.isFinite(major) || major < 1) return studioT(plugin, 'store_need_price');
+		if (!paymentConnection) return studioT(plugin, 'store_need_provider');
 	}
 	return null;
 }
@@ -161,12 +169,32 @@ export type PublishProgress = {
 /**
  * Local createOffer + queueListings + syncOffer — same stages as real commerce.
  */
+export function localizePublishPhases(
+	plugin: FridayPlugin,
+	needsSync: boolean
+): ProductPublishPhase[] {
+	return productPublishPhases(needsSync).map((phase) => ({
+		...phase,
+		label:
+			phase.id === 'validate'
+				? studioT(plugin, 'store_phase_validate')
+				: phase.id === 'create'
+					? studioT(plugin, 'store_phase_create')
+					: phase.id === 'queue'
+						? studioT(plugin, 'store_phase_queue')
+						: phase.id === 'sync'
+							? studioT(plugin, 'store_phase_sync')
+							: studioT(plugin, 'store_phase_ready')
+	}));
+}
+
 export async function runPublishProduct(
+	plugin: FridayPlugin,
 	draft: CreateProductDraft,
 	handlers: { onProgress: (state: PublishProgress) => void }
 ): Promise<CreateProductResult> {
 	const needsSync = draft.billing !== 'free';
-	const phases = productPublishPhases(needsSync);
+	const phases = localizePublishPhases(plugin, needsSync);
 
 	const push = (message: string, percentage: number) => {
 		handlers.onProgress({
@@ -197,32 +225,32 @@ export async function runPublishProduct(
 		phases[idx] = { ...phases[idx], status: 'complete' };
 	};
 
-	const invalid = validateDraft(draft);
+	const invalid = validateDraft(plugin, draft);
 	if (invalid) return failAt('validate', invalid);
 
-	await runPhase('validate', 'Validating product fields…', 12, async () => {
+	await runPhase('validate', studioT(plugin, 'store_progress_validate'), 12, async () => {
 		await sleep(320);
 	});
 
 	let productId = '';
-	await runPhase('create', 'Creating product locally…', 38, async () => {
+	await runPhase('create', studioT(plugin, 'store_progress_create'), 38, async () => {
 		await sleep(520);
 		productId = `prod-${Date.now()}`;
 	});
 
 	if (needsSync) {
-		await runPhase('queue', 'Queueing Creem product listing…', 58, async () => {
+		await runPhase('queue', studioT(plugin, 'store_progress_queue'), 58, async () => {
 			await sleep(420);
 		});
-		await runPhase('sync', 'Syncing product to payment provider…', 82, async () => {
+		await runPhase('sync', studioT(plugin, 'store_progress_sync'), 82, async () => {
 			await sleep(780);
 		});
 	}
 
-	await runPhase('ready', 'Product is ready.', 100, async () => {
+	await runPhase('ready', studioT(plugin, 'store_progress_ready'), 100, async () => {
 		await sleep(220);
 	});
 
-	push('Product published.', 100);
+	push(studioT(plugin, 'store_progress_published'), 100);
 	return { ok: true, productId: productId || `prod-${Date.now()}` };
 }

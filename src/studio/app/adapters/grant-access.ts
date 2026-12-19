@@ -14,6 +14,8 @@ import type {
 	GrantAccessOptions,
 	GrantAccessResult
 } from '@mdfriday/ui/access-shared';
+import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -177,13 +179,20 @@ function generateAccessKey(): { normalized: string; grouped: string } {
 	return { normalized, grouped: formatAccessKeyGrouped(normalized) };
 }
 
-function toChoice(key: KeyRecord): AccessKeyChoice {
+function localizeExpiry(plugin: FridayPlugin, label: string): string {
+	if (label === 'Never' || label === studioT(plugin, 'access_never')) {
+		return studioT(plugin, 'access_never');
+	}
+	return label;
+}
+
+function toChoice(plugin: FridayPlugin, key: KeyRecord): AccessKeyChoice {
 	return {
 		id: key.id,
 		label: key.label,
 		secretHint: key.secretHint,
 		resourceIds: [...key.resourceIds],
-		expiresAtLabel: key.expiresAtLabel
+		expiresAtLabel: localizeExpiry(plugin, key.expiresAtLabel)
 	};
 }
 
@@ -205,13 +214,16 @@ export type GrantEditorBundle = {
 	resources: AccessResourceChoice[];
 };
 
-export async function loadGrantEditor(grantId: string): Promise<GrantEditorBundle> {
+export async function loadGrantEditor(
+	plugin: FridayPlugin,
+	grantId: string
+): Promise<GrantEditorBundle> {
 	await sleep(120);
 	const email = GRANT_TO_EMAIL[grantId];
-	if (!email) throw new Error('Grant not found.');
+	if (!email) throw new Error(studioT(plugin, 'access_grant_not_found'));
 	const person = findPerson(email) ?? { id: `email:${email}`, email };
 	const keys = KEYS.filter((k) => k.assignedEmail?.toLowerCase() === email.toLowerCase()).map(
-		toChoice
+		(key) => toChoice(plugin, key)
 	);
 	return {
 		person: { ...person },
@@ -228,12 +240,15 @@ export type KeyEditorBundle = {
 	resources: AccessResourceChoice[];
 };
 
-export async function loadKeyEditor(keyId: string): Promise<KeyEditorBundle> {
+export async function loadKeyEditor(
+	plugin: FridayPlugin,
+	keyId: string
+): Promise<KeyEditorBundle> {
 	await sleep(120);
 	const key = KEYS.find((k) => k.id === keyId);
-	if (!key) throw new Error('Key not found.');
+	if (!key) throw new Error(studioT(plugin, 'access_key_missing'));
 	return {
-		key: toChoice(key),
+		key: toChoice(plugin, key),
 		personEmail: key.assignedEmail ?? '',
 		personName: key.assignedName ?? '',
 		people: ACCESS_PEOPLE.map((p) => ({ ...p })),
@@ -246,18 +261,19 @@ export type GrantAccessCreateResult =
 	| { ok: false; message: string };
 
 export async function createGrantedAccessKey(
+	plugin: FridayPlugin,
 	draft: GrantAccessDraft
 ): Promise<GrantAccessCreateResult> {
 	await sleep(650);
 	const email = draft.personEmail.trim().toLowerCase();
 	if (email && !email.includes('@')) {
-		return { ok: false, message: 'Enter a valid email for the person.' };
+		return { ok: false, message: studioT(plugin, 'access_need_email') };
 	}
 	if (draft.resourceIds.length === 0) {
-		return { ok: false, message: 'Select at least one resource.' };
+		return { ok: false, message: studioT(plugin, 'access_need_resource') };
 	}
 	if (draft.duration === 'expires' && !draft.expiresAt) {
-		return { ok: false, message: 'Pick an expiration date.' };
+		return { ok: false, message: studioT(plugin, 'access_need_expiry') };
 	}
 
 	const selected = ACCESS_RESOURCES.filter((r) => draft.resourceIds.includes(r.id));
@@ -273,7 +289,9 @@ export async function createGrantedAccessKey(
 		secretHint: issued.normalized.slice(0, 4).toLowerCase(),
 		resourceIds: selected.map((r) => r.id),
 		expiresAtLabel:
-			draft.duration === 'lifetime' ? 'Never' : draft.expiresAt || 'Never',
+			draft.duration === 'lifetime'
+				? studioT(plugin, 'access_never')
+				: draft.expiresAt || studioT(plugin, 'access_never'),
 		assignedEmail: email || null,
 		assignedName: draft.personName.trim() || null
 	};
@@ -290,7 +308,9 @@ export async function createGrantedAccessKey(
 			personName: draft.personName.trim() || undefined,
 			resourceCount: selected.length,
 			durationLabel:
-				draft.duration === 'lifetime' ? 'Lifetime access' : `Expires ${draft.expiresAt}`,
+				draft.duration === 'lifetime'
+					? studioT(plugin, 'access_lifetime_access')
+					: studioT(plugin, 'access_expires_on_date', { date: draft.expiresAt }),
 			grantsSummary: selected.map((r) => r.slug)
 		}
 	};
@@ -301,23 +321,24 @@ export type SaveAccessKeyEditorResult =
 	| { ok: false; message: string };
 
 export async function saveAccessKeyEditor(
+	plugin: FridayPlugin,
 	mode: Exclude<AccessKeyEditorMode, 'create'>,
 	draft: AccessKeyEditorDraft
 ): Promise<SaveAccessKeyEditorResult> {
 	await sleep(450);
 	if (!draft.keyId) {
-		return { ok: false, message: 'Select a key to update.' };
+		return { ok: false, message: studioT(plugin, 'access_need_key') };
 	}
 	if (draft.resourceIds.length === 0) {
-		return { ok: false, message: 'Select at least one resource.' };
+		return { ok: false, message: studioT(plugin, 'access_need_resource') };
 	}
 	const email = draft.personEmail.trim().toLowerCase();
 	if (email && !email.includes('@')) {
-		return { ok: false, message: 'Enter a valid email for the person.' };
+		return { ok: false, message: studioT(plugin, 'access_need_email') };
 	}
 
 	const key = KEYS.find((k) => k.id === draft.keyId);
-	if (!key) return { ok: false, message: 'Key not found.' };
+	if (!key) return { ok: false, message: studioT(plugin, 'access_key_missing') };
 
 	const selected = ACCESS_RESOURCES.filter((r) => draft.resourceIds.includes(r.id));
 	key.resourceIds = selected.map((r) => r.id);

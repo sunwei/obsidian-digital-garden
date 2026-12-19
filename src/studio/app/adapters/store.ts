@@ -8,6 +8,8 @@ import type {
 	StoreProductCard,
 	StoreProductDetail
 } from '@mdfriday/ui/store-shared';
+import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -308,22 +310,48 @@ const PRODUCTS: ProductRecord[] = [
 	}
 ];
 
-function toCard(product: ProductRecord): StoreProductCard {
+function localizeSalesLabel(plugin: FridayPlugin, label: string): string {
+	const orders = /^(\d+)\s+orders$/i.exec(label);
+	if (orders) return studioT(plugin, 'store_sales_orders', { count: Number(orders[1]) });
+	const customers = /^(\d+)\s+customers$/i.exec(label);
+	if (customers) return studioT(plugin, 'store_sales_customers', { count: Number(customers[1]) });
+	return label;
+}
+
+function localizeModeLabel(plugin: FridayPlugin, label?: string): string | undefined {
+	if (!label) return label;
+	if (label === 'Live mode' || label === studioT(plugin, 'store_mode_live')) {
+		return studioT(plugin, 'store_mode_live');
+	}
+	if (label === 'Test mode' || label === studioT(plugin, 'store_mode_test')) {
+		return studioT(plugin, 'store_mode_test');
+	}
+	return label;
+}
+
+function localizePriceLabel(plugin: FridayPlugin, product: StoreProductDetail): string {
+	if (product.billing === 'free' || product.priceLabel === 'Free') {
+		return studioT(plugin, 'store_free');
+	}
+	return product.priceLabel;
+}
+
+function toCard(plugin: FridayPlugin, product: ProductRecord): StoreProductCard {
 	return {
 		id: product.id,
 		name: product.name,
 		collectionLabel: product.collectionLabel,
 		resourceCount: product.grantAll ? RESOURCES.length : product.resourceIds.length,
 		kind: product.kind,
-		priceLabel: product.priceLabel,
-		salesLabel: product.salesLabel,
+		priceLabel: localizePriceLabel(plugin, product),
+		salesLabel: localizeSalesLabel(plugin, product.salesLabel),
 		imageUrl: product.imageUrl,
 		coverTone: product.coverTone
 	};
 }
 
-function formatPriceLabel(product: StoreProductDetail): string {
-	if (product.billing === 'free') return 'Free';
+function formatPriceLabel(plugin: FridayPlugin, product: StoreProductDetail): string {
+	if (product.billing === 'free') return studioT(plugin, 'store_free');
 	const amount = Number(product.amount);
 	const value = Number.isFinite(amount) ? amount.toFixed(2) : product.amount;
 	const prefix = product.currency === 'EUR' ? '€' : '$';
@@ -333,41 +361,44 @@ function formatPriceLabel(product: StoreProductDetail): string {
 	return `${prefix}${value}`;
 }
 
-export async function loadStoreOverview(): Promise<StoreOverview> {
+export async function loadStoreOverview(plugin: FridayPlugin): Promise<StoreOverview> {
 	await sleep(140);
 	return {
 		metrics: [
 			{
 				id: 'products',
-				label: 'Products',
+				label: studioT(plugin, 'store_metric_products'),
 				value: String(PRODUCTS.length),
-				hint: 'In catalog'
+				hint: studioT(plugin, 'store_metric_products_hint')
 			},
 			{
 				id: 'orders',
-				label: 'Orders',
+				label: studioT(plugin, 'store_metric_orders'),
 				value: '328',
-				hint: 'Last 30 days'
+				hint: studioT(plugin, 'store_metric_orders_hint')
 			},
 			{
 				id: 'revenue',
-				label: 'Revenue',
+				label: studioT(plugin, 'store_metric_revenue'),
 				value: '$8,420',
-				hint: 'Last 30 days',
+				hint: studioT(plugin, 'store_metric_revenue_hint'),
 				tone: 'up'
 			},
 			{
 				id: 'customers',
-				label: 'Customers',
+				label: studioT(plugin, 'store_metric_customers'),
 				value: '186',
-				hint: 'All time'
+				hint: studioT(plugin, 'store_metric_customers_hint')
 			}
 		],
-		products: PRODUCTS.map(toCard)
+		products: PRODUCTS.map((product) => toCard(plugin, product))
 	};
 }
 
-export async function getStoreProductDetail(id: string): Promise<StoreProductDetail | null> {
+export async function getStoreProductDetail(
+	plugin: FridayPlugin,
+	id: string
+): Promise<StoreProductDetail | null> {
 	await sleep(100);
 	const product = PRODUCTS.find((p) => p.id === id);
 	if (!product) return null;
@@ -383,9 +414,12 @@ export async function getStoreProductDetail(id: string): Promise<StoreProductDet
 		currency: product.currency,
 		resourceIds: [...product.resourceIds],
 		grantAll: product.grantAll,
-		priceLabel: product.priceLabel,
-		salesLabel: product.salesLabel,
-		listings: product.listings.map((l) => ({ ...l }))
+		priceLabel: localizePriceLabel(plugin, product),
+		salesLabel: localizeSalesLabel(plugin, product.salesLabel),
+		listings: product.listings.map((l) => ({
+			...l,
+			modeLabel: localizeModeLabel(plugin, l.modeLabel)
+		}))
 	};
 }
 
@@ -398,12 +432,13 @@ export function listStoreCoverImages(): Array<{ path: string; src: string }> {
 }
 
 export async function saveStoreProductDetail(
+	plugin: FridayPlugin,
 	next: StoreProductDetail
 ): Promise<{ ok: true } | { ok: false; message: string }> {
 	await sleep(280);
 	const idx = PRODUCTS.findIndex((p) => p.id === next.id);
-	if (idx < 0) return { ok: false, message: 'Product not found.' };
-	if (!next.name.trim()) return { ok: false, message: 'Product name is required.' };
+	if (idx < 0) return { ok: false, message: studioT(plugin, 'store_not_found') };
+	if (!next.name.trim()) return { ok: false, message: studioT(plugin, 'store_need_name') };
 
 	const cover = COVER_IMAGES.find((i) => i.path === next.imagePath);
 	const current = PRODUCTS[idx];
@@ -419,7 +454,7 @@ export async function saveStoreProductDetail(
 		currency: next.currency,
 		resourceIds: [...next.resourceIds],
 		grantAll: next.grantAll,
-		priceLabel: formatPriceLabel(next),
+		priceLabel: formatPriceLabel(plugin, next),
 		salesLabel: next.salesLabel,
 		listings: next.listings.map((l) => ({ ...l })),
 		kind: next.billing === 'recurring' ? 'subscription' : 'digital'

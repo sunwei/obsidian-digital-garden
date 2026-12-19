@@ -6,6 +6,7 @@ import type {
 } from '@mdfriday/ui/manage-forms';
 import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 import { resolveApiBaseUrl } from '../../../cloudflare-env';
 import {
 	mergeSubscribeUi,
@@ -172,11 +173,11 @@ export async function saveStudioForm(
 ): Promise<boolean> {
 	const mgr = plugin.projectServiceManager;
 	if (!mgr) {
-		new Notice('Project service unavailable');
+		new Notice(studioT(plugin, 'project_unavailable'));
 		return false;
 	}
 	if (!draft.title.trim()) {
-		new Notice('Form title is required');
+		new Notice(studioT(plugin, 'manage_forms_title_required'));
 		return false;
 	}
 	try {
@@ -195,14 +196,14 @@ export async function saveStudioForm(
 		else forms.push(next);
 		const ok = await writeForms(plugin, projectName, forms, params);
 		if (!ok) {
-			new Notice('Could not save form');
+			new Notice(studioT(plugin, 'manage_forms_save_failed'));
 			return false;
 		}
 		console.log('[studio]', draft.id ? 'form-save' : 'form-create', projectName, next.id);
 		return true;
 	} catch (error) {
 		console.log('[studio]', 'form-save-failed', error);
-		new Notice(error instanceof Error ? error.message : 'Could not save form');
+		new Notice(error instanceof Error ? error.message : studioT(plugin, 'manage_forms_save_failed'));
 		return false;
 	}
 }

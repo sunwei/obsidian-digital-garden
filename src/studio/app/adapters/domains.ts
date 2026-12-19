@@ -1,25 +1,28 @@
 import type { DomainRow } from '@mdfriday/ui/domain-table';
 import type { ObsidianCustomDomain } from '@mdfriday/core';
 import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
-function formatStatus(domain: ObsidianCustomDomain): string {
-	if (domain.certStatus === 'failed') return 'Certificate failed';
-	if (domain.status === 'active' && domain.certStatus === 'active') return 'Active';
-	if (domain.status === 'pending') return 'Pending';
-	if (domain.status === 'paused') return 'Paused';
-	if (domain.status === 'unbound') return 'Unassigned';
+function formatStatus(plugin: FridayPlugin, domain: ObsidianCustomDomain): string {
+	if (domain.certStatus === 'failed') return studioT(plugin, 'domains_status_failed');
+	if (domain.status === 'active' && domain.certStatus === 'active') {
+		return studioT(plugin, 'domains_status_active');
+	}
+	if (domain.status === 'pending') return studioT(plugin, 'domains_status_pending');
+	if (domain.status === 'paused') return studioT(plugin, 'domains_status_paused');
+	if (domain.status === 'unbound') return studioT(plugin, 'domains_status_unbound');
 	if (domain.certStatus === 'provisioning' || domain.certStatus === 'pending') {
-		return 'Provisioning certificate';
+		return studioT(plugin, 'domains_status_provisioning');
 	}
 	return domain.status;
 }
 
-export function mapDomainToRow(domain: ObsidianCustomDomain): DomainRow {
+export function mapDomainToRow(plugin: FridayPlugin, domain: ObsidianCustomDomain): DomainRow {
 	return {
 		id: domain.id,
 		name: domain.hostname,
-		type: domain.boundProject?.title ?? 'Custom domain',
-		status: formatStatus(domain),
+		type: domain.boundProject?.title ?? studioT(plugin, 'domains_type_custom'),
+		status: formatStatus(plugin, domain),
 		href: `#/domains/${domain.id}`
 	};
 }
@@ -38,7 +41,7 @@ export async function listStudioDomains(plugin: FridayPlugin): Promise<DomainRow
 		}
 		const domains = result.data ?? [];
 		console.log('[studio]', 'list-domains', domains.length);
-		return domains.map(mapDomainToRow);
+		return domains.map((domain) => mapDomainToRow(plugin, domain));
 	} catch (error) {
 		console.log('[studio]', 'list-domains-failed', error);
 		return [];

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ManagePanel } from '@mdfriday/ui/manage-panel';
 	import {
 		ManageAccess,
 		type ManageAccessKeyItem
@@ -20,15 +21,31 @@
 		loadStudioAccessKeys,
 		saveStudioAccessKey
 	} from '../adapters/manage-access';
+	import { studioT } from '../i18n';
+	import {
+		accessKeyEditorCopy,
+		audienceCreateSheetCopy,
+		manageAccessCopy,
+		productResourceChecklistCopy
+	} from '../copy';
 
 	interface Props {
 		plugin: FridayPlugin;
+		i18nTick?: number;
 		app: StudioAppItem;
 		onClose: () => void;
 		onBackToHub: () => void;
 	}
 
-	let { plugin, app, onClose, onBackToHub }: Props = $props();
+	let { plugin, i18nTick = 0, app, onClose, onBackToHub }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const accessCopy = $derived(manageAccessCopy(t));
+	const editorCopy = $derived(accessKeyEditorCopy(t));
+	const personCopy = $derived(audienceCreateSheetCopy(t));
+	const checklistCopy = $derived(productResourceChecklistCopy(t));
 
 	let keys = $state<ManageAccessKeyItem[]>([]);
 	let resources = $state<AccessResourceChoice[]>([]);
@@ -48,7 +65,7 @@
 	}
 
 	async function reloadPeople() {
-		const rows = await loadAudiencePeople();
+		const rows = await loadAudiencePeople(plugin);
 		people = rows.map((p) => ({ id: p.id, email: p.email, name: p.name }));
 	}
 
@@ -75,7 +92,7 @@
 				keys = [];
 				resources = [];
 				people = [];
-				error = 'Failed to load access keys.';
+				error = t('manage_access_load_failed');
 			})
 			.finally(() => {
 				if (!cancelled && id === appId) loading = false;
@@ -124,7 +141,7 @@
 		creatingPerson = true;
 		personError = '';
 		try {
-			const created = await createAudiencePerson(draft);
+			const created = await createAudiencePerson(plugin, draft);
 			if (created.ok === false) {
 				personError = created.message;
 				return null;
@@ -140,31 +157,46 @@
 	async function onCopySecret(secret: string) {
 		try {
 			await navigator.clipboard.writeText(secret);
-			new Notice('Access key copied');
+			new Notice(t('access_copied'));
 		} catch {
-			new Notice('Could not copy access key');
+			new Notice(t('access_copy_failed'));
 		}
 	}
 </script>
 
-<ManageAccess
-	{keys}
-	{resources}
-	{people}
-	{loading}
-	{saving}
-	{creatingPerson}
-	{error}
-	{personError}
-	{result}
+<ManagePanel
+	title={t('manage_access')}
+	showIntro={false}
+	showSearch={false}
+	breadcrumbs={[
+		{ label: t('manage'), onclick: onBackToHub },
+		{ label: t('manage_access') }
+	]}
+	closeLabel={t('manage_close')}
+	searchPlaceholder={t('manage_search')}
 	{onClose}
-	{onBackToHub}
-	{onCreate}
-	{onSave}
-	{onCreatePerson}
-	{onCopySecret}
-	onResetResult={() => {
-		result = null;
-		error = '';
-	}}
-/>
+>
+	<ManageAccess
+		copy={accessCopy}
+		{editorCopy}
+		{personCopy}
+		{checklistCopy}
+		{keys}
+		{resources}
+		{people}
+		{loading}
+		{saving}
+		{creatingPerson}
+		{error}
+		{personError}
+		{result}
+		{onCreate}
+		{onSave}
+		{onCreatePerson}
+		{onCopySecret}
+		onResetResult={() => {
+			result = null;
+			error = '';
+		}}
+	/>
+</ManagePanel>

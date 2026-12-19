@@ -18,6 +18,8 @@
 	import ManageStorePage from './ManageStorePage.svelte';
 	import type { ManageHubCardId } from '@mdfriday/ui/manage-hub';
 	import type { StudioAppItem } from '../adapters/projects';
+	import { studioT } from '../i18n';
+	import { buildProgressCopy, deployPreviewPanelCopy, workspaceSplitCopy } from '../copy';
 	import {
 		loadStudioProjectContext,
 		noticeStudioError,
@@ -28,6 +30,7 @@
 
 	interface Props {
 		plugin: FridayPlugin;
+		i18nTick?: number;
 		app: StudioAppItem;
 		apps: StudioAppItem[];
 		authStatus: StudioTopbarAuth;
@@ -47,6 +50,7 @@
 
 	let {
 		plugin,
+		i18nTick = 0,
 		app,
 		apps,
 		authStatus,
@@ -80,11 +84,53 @@
 	let displayHost = $state('');
 
 	const panelUrl = $derived(previewUrl || 'about:blank');
-	const liveTitle = $derived(resultKind === 'preview' ? 'It’s ready' : 'It’s live');
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const liveTitle = $derived(resultKind === 'preview' ? t('live_ready') : t('live_title'));
+	const splitCopy = $derived(workspaceSplitCopy(t));
+	const previewPanelCopy = $derived(deployPreviewPanelCopy(t));
+	const progressCopy = $derived(buildProgressCopy(t));
 	const showLiveCard = $derived(!running && !runError && Boolean(resultKind || liveUrl));
 	const cardUrl = $derived(resultKind === 'preview' ? previewUrl : liveUrl || previewUrl);
 	const appId = $derived(app.id);
 	const appName = $derived(app.name);
+	const topbarCopy = $derived({
+		apps: t('nav_apps'),
+		domains: t('nav_domains'),
+		business: t('nav_business'),
+		audience: t('nav_audience'),
+		campaigns: t('nav_campaigns'),
+		store: t('nav_store'),
+		access: t('nav_access'),
+		primaryNav: t('nav_primary'),
+		activity: t('nav_activity'),
+		search: t('nav_search'),
+		login: t('nav_login'),
+		upgrade: t('nav_upgrade'),
+		profile: t('nav_profile'),
+		brandHome: t('nav_brand_home')
+	});
+	const profileCopy = $derived({
+		theme: t('theme'),
+		system: t('theme_system'),
+		light: t('theme_light'),
+		dark: t('theme_dark'),
+		appearance: t('theme_appearance'),
+		menu: t('menu'),
+		more: t('menu_more'),
+		session: t('menu_session'),
+		logout: t('logout'),
+		userSettings: t('user_settings'),
+		teamSettings: t('team_settings'),
+		billing: t('billing'),
+		keyboardShortcuts: t('keyboard_shortcuts'),
+		gettingStarted: t('getting_started'),
+		news: t('news'),
+		docs: t('docs'),
+		support: t('support')
+	});
 
 	function showPreview(url: string) {
 		if (!url || previewUrl === url) return;
@@ -155,7 +201,7 @@
 			}
 		} catch (error) {
 			runError = error instanceof Error ? error.message : String(error);
-			noticeStudioError(kind === 'preview' ? 'Preview' : 'Publish', error);
+			noticeStudioError(plugin, kind === 'preview' ? t('preview') : t('publish'), error);
 		} finally {
 			running = null;
 		}
@@ -170,6 +216,8 @@
 		{userName}
 		{userEmail}
 		{userInitials}
+		copy={topbarCopy}
+		{profileCopy}
 		bind:appearance
 		onBrandClick={onBack}
 		onLogin={onLogin}
@@ -184,6 +232,9 @@
 				projectName={app.name}
 				projects={apps.map((item) => ({ id: item.id, name: item.name }))}
 				favorited={app.favorited}
+				switchLabel={t('switch_project')}
+				favoriteLabel={t('favorite_add')}
+				unfavoriteLabel={t('favorite_remove')}
 				onSelect={onSelectProject}
 				onToggleFavorite={() => onToggleFavorite(app.id)}
 			/>
@@ -192,6 +243,8 @@
 		{#snippet end()}
 			<AgentChromeTabs
 				{manageOpen}
+				manageLabel={t('manage')}
+				analyticsLabel={t('analytics')}
 				onManage={() => {
 					manageOpen = !manageOpen;
 					managePage = 'hub';
@@ -201,6 +254,8 @@
 			/>
 			<PublishActionButton
 				disabled={Boolean(running)}
+				publishLabel={t('publish')}
+				previewLabel={t('preview')}
 				onPublish={() => void run('publish')}
 				onPreview={() => void run('preview')}
 			/>
@@ -209,12 +264,13 @@
 
 	<WorkspaceSplit
 		bind:collapsed={activitiesCollapsed}
-		railLabel="Activities"
-		collapseLabel="Hide activities"
-		expandLabel="Show activities"
+		copy={splitCopy}
+		railLabel={t('workspace_rail')}
+		collapseLabel={t('workspace_hide')}
+		expandLabel={t('workspace_show')}
 	>
 		{#snippet leftHeader()}
-			<span class="agent-page__activities">Activities</span>
+			<span class="agent-page__activities">{t('workspace_activities')}</span>
 		{/snippet}
 
 		{#snippet left()}
@@ -225,6 +281,7 @@
 						percentage={progress}
 						description={progressMessage || undefined}
 						error={runError || undefined}
+						copy={progressCopy}
 					/>
 				{:else if showLiveCard && cardUrl}
 					<LiveSiteCard
@@ -232,6 +289,11 @@
 						host={displayHost}
 						hostHref={cardUrl}
 						showVisibility={false}
+						onLabel={t('live_on')}
+						servedLabel={t('live_served')}
+						visitLabel={t('live_visit')}
+						copyLabel={t('live_copy')}
+						renameLabel={t('live_rename')}
 						onVisit={() => window.open(cardUrl, '_blank', 'noreferrer')}
 						onCopyLink={() => void navigator.clipboard.writeText(cardUrl)}
 						onRename={() => console.log('[studio]', 'rename', app.id)}
@@ -244,6 +306,7 @@
 			{#if manageOpen && managePage === 'branding'}
 				<ManageBrandingPage
 					{plugin}
+					{i18nTick}
 					{app}
 					onClose={() => {
 						manageOpen = false;
@@ -254,6 +317,7 @@
 			{:else if manageOpen && managePage === 'theme'}
 				<ManageThemePage
 					{plugin}
+					{i18nTick}
 					{app}
 					onClose={() => {
 						manageOpen = false;
@@ -264,6 +328,7 @@
 			{:else if manageOpen && managePage === 'forms'}
 				<ManageFormsPage
 					{plugin}
+					{i18nTick}
 					{app}
 					onClose={() => {
 						manageOpen = false;
@@ -274,6 +339,7 @@
 			{:else if manageOpen && managePage === 'resources'}
 				<ManageResourcesPage
 					{plugin}
+					{i18nTick}
 					{app}
 					onClose={() => {
 						manageOpen = false;
@@ -284,6 +350,7 @@
 			{:else if manageOpen && managePage === 'access'}
 				<ManageAccessPage
 					{plugin}
+					{i18nTick}
 					{app}
 					onClose={() => {
 						manageOpen = false;
@@ -294,6 +361,7 @@
 			{:else if manageOpen && managePage === 'store'}
 				<ManageStorePage
 					{plugin}
+					{i18nTick}
 					{app}
 					onClose={() => {
 						manageOpen = false;
@@ -304,6 +372,7 @@
 			{:else if manageOpen}
 				<ManageHubPage
 					{plugin}
+					{i18nTick}
 					{app}
 					favorited={app.favorited}
 					onClose={() => {
@@ -340,11 +409,13 @@
 					}}
 				/>
 			{:else}
-				<DeployPreviewPanel
+					<DeployPreviewPanel
+					title={t('preview_live_app')}
 					displayUrl={panelUrl === 'about:blank' ? app.name : panelUrl}
 					previewSrc={panelUrl}
 					bind:previewMode
 					showToolbarExtras={false}
+					copy={previewPanelCopy}
 				/>
 			{/if}
 		{/snippet}
@@ -357,14 +428,14 @@
 		flex-direction: column;
 		height: 100%;
 		min-height: 0;
-		background: var(--background, #fff);
-		color: var(--foreground, #0f172a);
+		background: var(--mdf-background);
+		color: var(--mdf-foreground);
 	}
 
 	.agent-page__activities {
 		font-size: 0.875rem;
 		font-weight: 600;
-		color: var(--foreground, #0f172a);
+		color: var(--mdf-foreground);
 	}
 
 	.agent-page__side {

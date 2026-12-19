@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ManagePanel } from '@mdfriday/ui/manage-panel';
 	import {
 		ManageBranding,
 		type ManageBrandingValue
@@ -12,15 +13,23 @@
 		resolveStudioBrandSrc,
 		saveStudioBranding
 	} from '../adapters/branding';
+	import { studioT } from '../i18n';
+	import { manageBrandingCopy } from '../copy';
 
 	interface Props {
 		plugin: FridayPlugin;
+		i18nTick?: number;
 		app: StudioAppItem;
 		onClose: () => void;
 		onBackToHub: () => void;
 	}
 
-	let { plugin, app, onClose, onBackToHub }: Props = $props();
+	let { plugin, i18nTick = 0, app, onClose, onBackToHub }: Props = $props();
+	const t = $derived.by(() => {
+		void i18nTick;
+		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
+	});
+	const brandingCopy = $derived(manageBrandingCopy(t));
 
 	let title = $state('');
 	let logoPath = $state('');
@@ -77,17 +86,29 @@
 	}
 </script>
 
-<ManageBranding
-	{title}
-	{logoPath}
-	{logoSrc}
-	{faviconPath}
-	{faviconSrc}
-	{navLinks}
-	{images}
-	{saving}
+<ManagePanel
+	title={t('manage_branding')}
+	showIntro={false}
+	showSearch={false}
+	breadcrumbs={[
+		{ label: t('manage'), onclick: onBackToHub },
+		{ label: t('manage_branding') }
+	]}
+	closeLabel={t('manage_close')}
+	searchPlaceholder={t('manage_search')}
 	{onClose}
-	{onBackToHub}
-	{onSave}
-	resolveSrc={(path) => resolveStudioBrandSrc(plugin, path)}
-/>
+>
+	<ManageBranding
+		copy={brandingCopy}
+		{title}
+		{logoPath}
+		{logoSrc}
+		{faviconPath}
+		{faviconSrc}
+		{navLinks}
+		{images}
+		{saving}
+		{onSave}
+		resolveSrc={(path) => resolveStudioBrandSrc(plugin, path)}
+	/>
+</ManagePanel>

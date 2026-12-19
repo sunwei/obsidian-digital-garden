@@ -8,6 +8,8 @@ import type {
 	AudiencePersonDraft,
 	AudiencePersonRow
 } from '@mdfriday/ui/audience-shared';
+import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 
 const PEOPLE: AudiencePersonDetail[] = [
 	{
@@ -146,67 +148,105 @@ const PEOPLE: AudiencePersonDetail[] = [
 	}
 ];
 
-function toRow(person: AudiencePersonDetail): AudiencePersonRow {
+function localizeSourceLabel(plugin: FridayPlugin, label?: string): string | undefined {
+	if (!label) return label;
+	switch (label) {
+		case 'Site form':
+			return studioT(plugin, 'audience_source_form');
+		case 'Newsletter':
+			return studioT(plugin, 'audience_source_newsletter');
+		case 'Checkout':
+			return studioT(plugin, 'audience_source_checkout');
+		case 'Access key':
+			return studioT(plugin, 'audience_source_access_key');
+		case 'Import':
+			return studioT(plugin, 'audience_source_import');
+		case 'Manual':
+			return studioT(plugin, 'audience_source_manual');
+		default:
+			return label;
+	}
+}
+
+function localizePerson(plugin: FridayPlugin, person: AudiencePersonDetail): AudiencePersonDetail {
 	return {
-		id: person.id,
-		name: person.name,
-		email: person.email,
-		tags: [...person.tags],
-		addedAtLabel: person.addedAtLabel,
-		sourceLabel: person.sourceLabel
+		...structuredClone(person),
+		sourceLabel: localizeSourceLabel(plugin, person.sourceLabel),
+		orders: person.orders.map((order) => ({
+			...order,
+			statusLabel:
+				order.statusLabel === 'Paid' || order.statusLabel === studioT(plugin, 'audience_order_paid')
+					? studioT(plugin, 'audience_order_paid')
+					: order.statusLabel
+		}))
 	};
 }
 
-export async function loadAudienceOverview(): Promise<AudienceOverview> {
+function toRow(plugin: FridayPlugin, person: AudiencePersonDetail): AudiencePersonRow {
+	const localized = localizePerson(plugin, person);
+	return {
+		id: localized.id,
+		name: localized.name,
+		email: localized.email,
+		tags: [...localized.tags],
+		addedAtLabel: localized.addedAtLabel,
+		sourceLabel: localized.sourceLabel
+	};
+}
+
+export async function loadAudienceOverview(plugin: FridayPlugin): Promise<AudienceOverview> {
 	await new Promise((r) => setTimeout(r, 180));
 	return {
 		metrics: [
 			{
 				id: 'total',
-				label: 'Total people',
+				label: studioT(plugin, 'audience_metric_total'),
 				value: String(PEOPLE.length),
-				hint: '↑ 2 this month',
+				hint: studioT(plugin, 'audience_metric_total_hint', { count: 2 }),
 				tone: 'up'
 			},
 			{
 				id: 'subscribers',
-				label: 'Subscribers',
+				label: studioT(plugin, 'audience_metric_subscribers'),
 				value: String(PEOPLE.filter((p) => p.tags.includes('subscriber')).length),
-				hint: '↑ 1 on the previous 30 days',
+				hint: studioT(plugin, 'audience_metric_subscribers_hint', { count: 1 }),
 				tone: 'up'
 			},
 			{
 				id: 'customers',
-				label: 'Customers',
+				label: studioT(plugin, 'audience_metric_customers'),
 				value: String(PEOPLE.filter((p) => p.tags.includes('customer')).length),
-				hint: 'Same as last month',
+				hint: studioT(plugin, 'audience_metric_customers_hint'),
 				tone: 'neutral'
 			},
 			{
 				id: 'access',
-				label: 'Active Access',
+				label: studioT(plugin, 'audience_metric_access'),
 				value: String(PEOPLE.filter((p) => p.resources.length > 0).length),
-				hint: '↑ 1 new key grant',
+				hint: studioT(plugin, 'audience_metric_access_hint', { count: 1 }),
 				tone: 'up'
 			}
 		],
-		people: PEOPLE.map(toRow)
+		people: PEOPLE.map((person) => toRow(plugin, person))
 	};
 }
 
-export async function loadAudiencePerson(id: string): Promise<AudiencePersonDetail | null> {
+export async function loadAudiencePerson(
+	plugin: FridayPlugin,
+	id: string
+): Promise<AudiencePersonDetail | null> {
 	await new Promise((r) => setTimeout(r, 120));
 	const found = PEOPLE.find((p) => p.id === id);
-	return found ? structuredClone(found) : null;
+	return found ? localizePerson(plugin, found) : null;
 }
 
 /**
  * Reserved for the real Audience list API.
  * Manage Access only references this Business Audience catalog.
  */
-export async function loadAudiencePeople(): Promise<AudiencePersonRow[]> {
+export async function loadAudiencePeople(plugin: FridayPlugin): Promise<AudiencePersonRow[]> {
 	await new Promise((r) => setTimeout(r, 80));
-	return PEOPLE.map(toRow);
+	return PEOPLE.map((person) => toRow(plugin, person));
 }
 
 export type CreateAudiencePersonResult =
@@ -218,27 +258,28 @@ export type CreateAudiencePersonResult =
  * Fake: append to the in-memory Business Audience catalog.
  */
 export async function createAudiencePerson(
+	plugin: FridayPlugin,
 	draft: AudiencePersonDraft
 ): Promise<CreateAudiencePersonResult> {
 	await new Promise((r) => setTimeout(r, 220));
 	const email = draft.email.trim().toLowerCase();
 	if (!email.includes('@')) {
-		return { ok: false, message: 'Enter a valid email.' };
+		return { ok: false, message: studioT(plugin, 'audience_email_invalid') };
 	}
 	const existing = PEOPLE.find((p) => p.email.toLowerCase() === email);
 	if (existing) {
-		return { ok: true, person: toRow(existing) };
+		return { ok: true, person: toRow(plugin, existing) };
 	}
 	const person: AudiencePersonDetail = {
 		id: `p-${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
 		name: draft.name?.trim() || undefined,
 		email,
 		tags: [],
-		addedAtLabel: 'Just now',
-		sourceLabel: 'Manual',
+		addedAtLabel: studioT(plugin, 'audience_just_now'),
+		sourceLabel: studioT(plugin, 'audience_source_manual'),
 		orders: [],
 		resources: []
 	};
 	PEOPLE.unshift(person);
-	return { ok: true, person: toRow(person) };
+	return { ok: true, person: toRow(plugin, person) };
 }

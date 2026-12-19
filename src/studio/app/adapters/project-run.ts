@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
+import { studioT } from '../i18n';
 import { resolvePublicBaseUrl } from '../../../cloudflare-env';
 import {
 	computeCanonicalHost,
@@ -110,7 +111,7 @@ export async function runStudioPreview(
 	onProgress: (percentage: number, message?: string) => void
 ): Promise<{ url: string }> {
 	const mgr = plugin.projectServiceManager;
-	if (!mgr) throw new Error('Project service unavailable');
+	if (!mgr) throw new Error(studioT(plugin, 'project_unavailable'));
 	plugin.currentProjectName = projectName;
 	await mgr.ensureMdfKey();
 	const result = await mgr.startPreview(projectName, {
@@ -120,7 +121,7 @@ export async function runStudioPreview(
 		}
 	});
 	if (!result.success || !result.url) {
-		throw new Error(result.error || 'Preview failed');
+		throw new Error(result.error || studioT(plugin, 'domains_preview_failed'));
 	}
 	return { url: normalizeLocalPreviewUrl(result.url, result.port || 0) };
 }
@@ -131,7 +132,7 @@ export async function runStudioPublish(
 	onProgress: (percentage: number, message?: string) => void
 ): Promise<{ url: string }> {
 	const mgr = plugin.projectServiceManager;
-	if (!mgr) throw new Error('Project service unavailable');
+	if (!mgr) throw new Error(studioT(plugin, 'project_unavailable'));
 	plugin.currentProjectName = projectName;
 	await mgr.ensureMdfKey();
 	const result = await mgr.buildAndPublishCloudflare(projectName, {
@@ -141,18 +142,18 @@ export async function runStudioPublish(
 		}
 	});
 	if (!result.success) {
-		throw new Error(result.error || 'Publish failed');
+		throw new Error(result.error || studioT(plugin, 'domains_publish_failed'));
 	}
 	const url = result.url || result.baseURL || '';
 	if (!url) {
 		const ctx = await loadStudioProjectContext(plugin, projectName);
 		if (ctx.liveUrl) return { url: ctx.liveUrl };
-		throw new Error('Publish succeeded but no live URL was returned');
+		throw new Error(studioT(plugin, 'domains_no_live_url'));
 	}
 	return { url };
 }
 
-export function noticeStudioError(action: string, error: unknown) {
+export function noticeStudioError(plugin: FridayPlugin, action: string, error: unknown) {
 	const message = error instanceof Error ? error.message : String(error);
-	new Notice(`${action} failed: ${message}`, 5000);
+	new Notice(studioT(plugin, 'domains_run_failed', { action, message }), 5000);
 }
