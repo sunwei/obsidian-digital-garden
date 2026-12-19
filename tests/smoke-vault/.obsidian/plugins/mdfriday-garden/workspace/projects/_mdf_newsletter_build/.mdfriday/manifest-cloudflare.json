@@ -1,17 +1,10 @@
 {
   "projectId": "mdfnewsletterbuild-mxhhcxq3",
   "publishMethod": "cloudflare",
-  "lastPublishTime": 1796902726206,
+  "lastPublishTime": 1797674171776,
   "remoteConfig": {
-    "projectId": "p_97696096e2b27ef72cb0333e36b7241b",
+    "projectId": "p_9b08687b637a89219ad1ee9a17c87889",
     "hostingMode": "custom"
   },
-  "files": {
-    "index.html": {
-      "hash": "b11a7eb03adf91fef39c2d926a0a585e5543d550114c1d985787c202ac1e0a5c",
-      "size": 4040,
-      "mtime": 1796902514638.6206,
-      "relativePath": "index.html"
-    }
-  }
+  "files": {}
 }

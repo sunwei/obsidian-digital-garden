@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "projectId": "p_05062fcabcec173903fa21a6d4ee5580",
+  "projectId": "p_0ccc374ad583fff3e7fbb6d0971a4660",
   "scopes": [
     {
       "slug": "docs",
@@ -17,32 +17,23 @@
   ],
   "resources": [
     {
-      "resourceId": "res_QR4P2DW9BMXV7MJ20GWB",
+      "resourceId": "res_YC30XBGRZK5FP1R3DFBE",
       "scope": "members",
       "sourcePath": "members.md",
-      "url": "https://abc.bullscows.top/members.html",
+      "url": "https://garden1.gohugo.net/members.html",
       "title": "Members",
-      "keyId": "k_8Y4TIzSOcGz1g",
+      "keyId": "k_WNQggEx5LctUFg",
       "epoch": 1
     },
     {
-      "resourceId": "res_6ADK4NB7PH8G46FNZR8B",
+      "resourceId": "res_B90MTTQDDS73WE30MM7E",
       "scope": "docs",
       "sourcePath": "docs.md",
-      "url": "https://abc.bullscows.top/docs.html",
+      "url": "https://garden1.gohugo.net/docs.html",
       "title": "Docs",
-      "keyId": "k_qGlIX1ErEBgyvQ",
+      "keyId": "k_YRBsTR2VASOqAA",
       "epoch": 1
     }
   ],
-  "keys": [
-    {
-      "keyId": "k_8Y4TIzSOcGz1g",
-      "cek": "Oosd4hKzxsyCwpjmzBFktDkctMM51Q7HyWe19a+f03Y="
-    },
-    {
-      "keyId": "k_qGlIX1ErEBgyvQ",
-      "cek": "QMeW0dic1UIddrS6EK7QWFDs2YjBGtN61TCkcFL6LhI="
-    }
-  ]
+  "keys": []
 }

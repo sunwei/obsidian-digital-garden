@@ -1,6 +1,6 @@
 import type { Browser, Page } from 'playwright';
 import type { CommerceApi } from './api.ts';
-import { openClaimSuccess, payOnCreemCheckout } from './pay.ts';
+import { isClaimSuccessUrl, openClaimSuccess, payOnCreemCheckout } from './pay.ts';
 import { normalizeAccessKey } from './sanitize.ts';
 
 function sleep(ms: number) {
@@ -43,10 +43,17 @@ export async function claimUntilReady(
 ): Promise<ClaimBody> {
 	return poll(
 		async () => {
-			const res = await api<ClaimBody>('POST', '/v1/public/commerce/claim', {
+			const next = await api<ClaimBody>('POST', '/v1/public/checkout/claim', {
 				body: { intentId, token, returnQuery },
-				ok: [200],
+				ok: [200, 404],
 			});
+			const res =
+				next.status === 200
+					? next
+					: await api<ClaimBody>('POST', '/v1/public/commerce/claim', {
+							body: { intentId, token, returnQuery },
+							ok: [200],
+						});
 			if (res.body.status === 'ready' && res.body.key) return res.body;
 			if (res.body.status === 'expired' || res.body.status === 'invalid') {
 				throw new Error(`claim returned ${res.body.status}`);
@@ -55,6 +62,35 @@ export async function claimUntilReady(
 		},
 		{ timeoutMs: 180_000, intervalMs: 2_000, label: `claim ${intentId}` },
 	);
+}
+
+function watchCheckoutClaim(page: Page): { claimUrl: string } {
+	const state = { claimUrl: '' };
+	page.on('response', (res) => {
+		if (res.request().method() !== 'POST') return;
+		if (!/\/v1\/public\/checkout\/?$/.test(new URL(res.url()).pathname)) return;
+		void res
+			.json()
+			.then((body: { claimUrl?: string }) => {
+				if (typeof body?.claimUrl === 'string' && body.claimUrl) state.claimUrl = body.claimUrl;
+			})
+			.catch(() => undefined);
+	});
+	return state;
+}
+
+async function finishClaimNavigation(
+	page: Page,
+	pay: { ok: true; successUrl: string; via: 'redirect' | 'creem_getCheckout' } | { ok: false; blocked: string },
+	claimUrl: string,
+): Promise<void> {
+	if (pay.ok && (pay.via === 'creem_getCheckout' || !page.url().includes('ci='))) {
+		await openClaimSuccess(page, pay.successUrl);
+	}
+	if (!isClaimSuccessUrl(page.url()) && claimUrl) {
+		await openClaimSuccess(page, claimUrl);
+	}
+	if (!pay.ok && !isClaimSuccessUrl(page.url())) throw new Error(pay.blocked);
 }
 
 function siteUrl(publicBaseUrl: string, rel: string): string {
@@ -81,6 +117,7 @@ export async function readerPurchaseAndUnlock(
 	const context = await browser.newContext();
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
 	const page = await context.newPage();
+	const claim = watchCheckoutClaim(page);
 	try {
 		await page.goto(siteUrl(opts.publicBaseUrl, opts.lockedPageRel), {
 			waitUntil: 'domcontentloaded',
@@ -107,17 +144,15 @@ export async function readerPurchaseAndUnlock(
 		await page.locator('#mdf-commerce-email').fill(opts.readerEmail);
 		await page.locator('form.mdf-commerce-confirm button[type="submit"]').click();
 		await page.waitForURL((url) => /creem|checkout/i.test(url.toString()), { timeout: 60_000 });
+		const checkoutSuccess = new URL(page.url()).searchParams.get('success_url') || '';
+		if (checkoutSuccess) claim.claimUrl = checkoutSuccess;
 
 		const pay = await payOnCreemCheckout(page, {
 			checkoutUrl: null,
 			email: opts.readerEmail,
 			creemApiKey: opts.creemApiKey,
 		});
-		if (!pay.ok) throw new Error(pay.blocked);
-
-		if (pay.via === 'creem_getCheckout' || !page.url().includes('ci=')) {
-			await openClaimSuccess(page, pay.successUrl);
-		}
+		await finishClaimNavigation(page, pay, claim.claimUrl);
 
 		const success = new URL(page.url());
 		const intentId = success.searchParams.get('ci') || '';
@@ -179,6 +214,7 @@ export async function readerPurchaseFromStoreAndUnlock(
 	const context = await browser.newContext();
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
 	const page = await context.newPage();
+	const claim = watchCheckoutClaim(page);
 	try {
 		await page.goto(siteUrl(opts.publicBaseUrl, 'store.html'), {
 			waitUntil: 'domcontentloaded',
@@ -196,17 +232,15 @@ export async function readerPurchaseFromStoreAndUnlock(
 		await page.locator('#mdf-commerce-email').fill(opts.readerEmail);
 		await page.locator('form.mdf-commerce-confirm button[type="submit"]').click();
 		await page.waitForURL((url) => /creem|checkout/i.test(url.toString()), { timeout: 60_000 });
+		const checkoutSuccess = new URL(page.url()).searchParams.get('success_url') || '';
+		if (checkoutSuccess) claim.claimUrl = checkoutSuccess;
 
 		const pay = await payOnCreemCheckout(page, {
 			checkoutUrl: null,
 			email: opts.readerEmail,
 			creemApiKey: opts.creemApiKey,
 		});
-		if (!pay.ok) throw new Error(pay.blocked);
-
-		if (pay.via === 'creem_getCheckout' || !page.url().includes('ci=')) {
-			await openClaimSuccess(page, pay.successUrl);
-		}
+		await finishClaimNavigation(page, pay, claim.claimUrl);
 
 		const success = new URL(page.url());
 		const intentId = success.searchParams.get('ci') || '';

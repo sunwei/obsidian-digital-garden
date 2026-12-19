@@ -103,9 +103,37 @@ async function hasInvalidCard(page: Page): Promise<boolean> {
 	return false;
 }
 
+const CARD_NUMBER =
+	'input[name="number"], input[autocomplete="cc-number"], input[name="cardnumber"], input[placeholder*="Card number" i], #Field-numberInput';
+const CARD_EXP =
+	'input[name="expirationDate"], input[autocomplete="cc-exp"], input[name="exp-date"], input[placeholder*="MM" i]';
+const CARD_CVV = 'input[name="cvv"], input[autocomplete="cc-csc"], input[name="cvc"], input[placeholder*="CVC" i]';
+
+async function cardRoot(page: Page) {
+	const titled = page.locator('iframe[title="card-form"]');
+	if (await titled.count()) return page.frameLocator('iframe[title="card-form"]');
+	for (const frame of page.frames()) {
+		if (await frame.locator(CARD_NUMBER).count()) return frame;
+	}
+	return page;
+}
+
+async function waitForCardForm(page: Page, timeoutMs: number): Promise<boolean> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (await page.locator('iframe[title="card-form"]').isVisible().catch(() => false)) return true;
+		for (const frame of page.frames()) {
+			if (await frame.locator(CARD_NUMBER).count()) return true;
+		}
+		if (await page.locator(CARD_NUMBER).count()) return true;
+		await sleep(400);
+	}
+	return false;
+}
+
 async function readNumberValue(page: Page): Promise<string> {
-	const card = page.frameLocator('iframe[title="card-form"]');
-	const number = card.locator('input[name="number"]');
+	const card = await cardRoot(page);
+	const number = card.locator(CARD_NUMBER).first();
 	const raw = (await number.inputValue().catch(() => '')) || '';
 	return raw.replace(/\D/g, '');
 }
@@ -126,8 +154,8 @@ async function tryCopySuccessfulPaymentCard(page: Page): Promise<boolean> {
 }
 
 async function clearAndFocusNumber(page: Page) {
-	const card = page.frameLocator('iframe[title="card-form"]');
-	const number = card.locator('input[name="number"]');
+	const card = await cardRoot(page);
+	const number = card.locator(CARD_NUMBER).first();
 	await number.click({ clickCount: 3 }).catch(() => number.click());
 	await number.fill('').catch(() => undefined);
 	return number;
@@ -171,9 +199,9 @@ async function fillCardFields(page: Page, buyerName: string): Promise<void> {
 
 	await tryCopySuccessfulPaymentCard(page);
 
-	const card = page.frameLocator('iframe[title="card-form"]');
-	const exp = card.locator('input[name="expirationDate"]');
-	const cvv = card.locator('input[name="cvv"]');
+	const card = await cardRoot(page);
+	const exp = card.locator(CARD_EXP).first();
+	const cvv = card.locator(CARD_CVV).first();
 
 	await pasteOrTypeCardNumber(page, CARD_DIGITS, CARD_SPACED);
 
@@ -223,17 +251,26 @@ export async function payOnCreemCheckout(
 	const checkoutRef = checkoutRefFromUrl(opts.checkoutUrl || page.url());
 
 	const nameInput = page.locator('#name');
-	try {
-		await nameInput.waitFor({ state: 'visible', timeout: 30_000 });
-	} catch {
-		const payVisible = await page
-			.locator('button[type="submit"]')
-			.filter({ hasText: /Pay \$|Subscribe/i })
-			.isVisible()
-			.catch(() => false);
-		if (!payVisible) {
+	for (let attempt = 0; attempt < 4; attempt++) {
+		try {
+			await nameInput.waitFor({ state: 'visible', timeout: 12_000 });
+			break;
+		} catch {
+			const text = await visibleText(page);
+			const payVisible = await page
+				.locator('button[type="submit"]')
+				.filter({ hasText: /Pay \$|Subscribe/i })
+				.isVisible()
+				.catch(() => false);
+			if (payVisible) break;
+			const retryable = /could not start the payment|refresh the page to try again/i.test(text);
+			if (retryable && attempt < 3) {
+				await sleep(1_500 * (attempt + 1));
+				await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => undefined);
+				continue;
+			}
 			throw new Error(
-				`Creem checkout did not show the name field at ${redactUrl(page.url())}: ${redactPageText(await visibleText(page))}`,
+				`Creem checkout did not show the name field at ${redactUrl(page.url())}: ${redactPageText(text)}`,
 			);
 		}
 	}
@@ -267,10 +304,8 @@ export async function payOnCreemCheckout(
 		await sleep(400);
 	}
 
-	const cardIframe = page.locator('iframe[title="card-form"]');
-	try {
-		await cardIframe.waitFor({ state: 'visible', timeout: 45_000 });
-	} catch {
+	const cardReady = await waitForCardForm(page, 45_000);
+	if (!cardReady) {
 		const text = await visibleText(page);
 		const blocked = detectBlocker(page.url(), text);
 		const pulled = await lookupPaidSuccessUrl(opts.creemApiKey, checkoutRef);

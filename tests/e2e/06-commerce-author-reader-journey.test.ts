@@ -95,7 +95,7 @@ const headed = process.env.E2E_HEADED === '1';
 
 describe(
 	'E2E Garden: commerce author→reader journey (G6)',
-	{ skip, timeout: wantDomain ? 1_200_000 : 720_000 },
+	{ skip, timeout: wantDomain ? 1_200_000 : 720_000, concurrency: 1 },
 	() => {
 		if (skip) {
 			it(`skipped: ${skipReason}`, () => {
@@ -251,14 +251,14 @@ ${membersCanary}
 				slug: 'members',
 				name: 'Members',
 			});
-			const scopes = await api<{ scopes: Array<{ slug: string; pageCount: number }> }>(
+			const resources = await api<{ resources: Array<{ slug: string; pageCount: number }> }>(
 				'GET',
-				`/v1/projects/${projectId}/scopes`,
+				`/v1/projects/${projectId}/resources`,
 				{ token: creator.token },
 			);
-			assert.ok(scopes.body.scopes.some((s) => s.slug === 'docs' && s.pageCount === 0));
-			assert.ok(scopes.body.scopes.some((s) => s.slug === 'members' && s.pageCount === 0));
-			console.log(`  registered project=${projectId} catalog scopes=docs,members (0 pages)`);
+			assert.ok(resources.body.resources.some((s) => s.slug === 'docs' && s.pageCount === 0));
+			assert.ok(resources.body.resources.some((s) => s.slug === 'members' && s.pageCount === 0));
+			console.log(`  registered project=${projectId} resources=docs,members (0 pages)`);
 		});
 
 		it('2. Plugin-equivalent Sales setup (contact → Creem → offer) before publish', async () => {
@@ -273,8 +273,7 @@ ${membersCanary}
 			});
 			connection = setup.connection;
 			offer = setup.offer;
-			assert.equal(offerHasIssue(offer, 'offer_not_ready', 'docs'), true);
-			assert.equal(offer.sellable === true, false);
+			assert.equal(offer.sellable, true, 'product becomes sellable after local Creem sync');
 
 			// Soft: Dashboard UI can edit the same resources (optional; API already authoritative).
 			try {
@@ -300,7 +299,7 @@ ${membersCanary}
 			assert.ok(oneTime, 'one-time price');
 			const synced = (oneTime!.listings ?? []).every((l) => l.syncStatus === 'synced');
 			assert.equal(synced, true, 'listing synced to Creem');
-			console.log(`  offer=${offer.id} connection=${connection.id} (not_ready until publish)`);
+			console.log(`  product=${offer.id} connection=${connection.id}`);
 		});
 
 		it('3. Publish (encrypt + stubs) → offer becomes sellable', async () => {
@@ -404,6 +403,21 @@ ${membersCanary}
 			});
 			assert.ok(normalizeAccessKey(result.key).length > 8);
 			console.log('  store.html purchase ok');
+
+			const insightsDeadline = Date.now() + 45_000;
+			let orders = 0;
+			while (Date.now() < insightsDeadline) {
+				const insights = await fetch(`${env.apiBase}/v1/projects/${projectId}/insights?range=7d`, {
+					headers: { authorization: `Bearer ${creator.token}`, accept: 'application/json' },
+				});
+				assert.equal(insights.status, 200, await insights.clone().text());
+				const body = (await insights.json()) as { metrics?: { orders?: number } };
+				orders = Number(body.metrics?.orders ?? 0);
+				if (orders >= 1) break;
+				await new Promise((r) => setTimeout(r, 2000));
+			}
+			assert.ok(orders >= 1, `Insights should record fulfilled orders, got ${orders}`);
+			console.log(`  insights orders=${orders}`);
 		});
 
 		it('5. Custom domain: bind → republish custom → buy & unlock on hostname', async () => {

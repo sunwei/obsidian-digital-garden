@@ -1,7 +1,6 @@
 ---
-title: "Garden hello"
-date: "2026-12-10"
-description: "A sample note inside the garden folder for MDFriday Digital Garden vault smoke."
+title: "hello"
+date: "2026-12-19"
 ---
 # Garden hello
 

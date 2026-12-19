@@ -306,22 +306,19 @@ describe(
 				);
 			}
 
-			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/commerce/connections', {
+			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/payment-connections', {
 				token: creator.token,
 			});
 			connection = listed.body.connections.find(
 				(c) => c.provider === 'creem' && c.mode === 'test' && c.status === 'active',
 			);
 
-			const offersRes = await api<{ offers?: OfferBody[] } | OfferBody[]>(
-				'GET',
-				`/v1/projects/${projectId}/offers`,
-				{ token: creator.token },
+			const productsRes = await api<{ products?: OfferBody[] }>('GET', `/v1/projects/${projectId}/products`, {
+				token: creator.token,
+			});
+			let created = (productsRes.body.products ?? []).find(
+				(o) => o.name === offerName && o.status !== 'archived',
 			);
-			const offerList = Array.isArray(offersRes.body)
-				? offersRes.body
-				: offersRes.body.offers ?? [];
-			let created = offerList.find((o) => o.name === offerName && o.status !== 'archived');
 			if (!created || !connection) {
 				const setup = await setupCommerceLikePlugin(api, creator.token, projectId, {
 					contactEmail,

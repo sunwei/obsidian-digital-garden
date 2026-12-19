@@ -1,11 +1,11 @@
 import type { ManageHubCard } from '@mdfriday/ui/manage-hub';
 import type FridayPlugin from '../../../main';
-import { readSubscribeParams } from '../../../subscribe/subscribe-core';
 import { studioT } from '../i18n';
 import { loadStudioProjectContext } from './project-run';
 import { countStudioResources } from './resources';
 import { countStudioAccessKeys } from './manage-access';
 import { countStudioStoreProducts } from './manage-store';
+import { loadStudioForms } from './forms';
 
 export type StudioManageHub = {
 	name: string;
@@ -68,17 +68,18 @@ function formsStatus(plugin: FridayPlugin, count: number): string {
 	return studioT(plugin, 'manage_forms_many', { count });
 }
 
-function hubCards(
+async function hubCards(
 	plugin: FridayPlugin,
 	config: Record<string, unknown>,
 	projectName: string
-): ManageHubCard[] {
+): Promise<ManageHubCard[]> {
 	const params = asRecord(config.params);
-	const subscribe = readSubscribeParams(params.subscribe);
-	const forms = Array.isArray(params.forms) ? params.forms.length : subscribe ? 1 : 0;
-	const resources = countStudioResources(projectName);
-	const keys = countStudioAccessKeys(projectName);
-	const products = countStudioStoreProducts(projectName);
+	const [forms, resources, keys, products] = await Promise.all([
+		loadStudioForms(plugin, projectName),
+		countStudioResources(projectName, plugin),
+		countStudioAccessKeys(projectName, plugin),
+		countStudioStoreProducts(projectName, plugin)
+	]);
 	return [
 		{
 			id: 'branding',
@@ -96,7 +97,7 @@ function hubCards(
 			id: 'forms',
 			title: studioT(plugin, 'manage_forms'),
 			description: studioT(plugin, 'manage_forms_desc'),
-			status: formsStatus(plugin, forms)
+			status: formsStatus(plugin, forms.length)
 		},
 		{
 			id: 'resources',
@@ -139,6 +140,6 @@ export async function loadStudioManageHub(
 			? `${studioT(plugin, 'manage_live')} · ${ctx.host}`
 			: studioT(plugin, 'manage_not_published'),
 		folderPath,
-		cards: hubCards(plugin, config, projectName)
+		cards: await hubCards(plugin, config, projectName)
 	};
 }

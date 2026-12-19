@@ -4,9 +4,10 @@
  *
  *   npm run open:smoke-vault              # open as-is (whatever is in data.json)
  *   npm run open:smoke-vault:personal     # mint staging Personal + seed data.json, then open
+ *   npm run open:smoke-vault:pro          # mint staging Pro + seed data.json, then open
  *   npm run open:smoke-vault:guest        # clear Key → Guest path, then open
  *
- * Personal mint needs sibling cloudflare/.staging.vars + wrangler (same as e2e).
+ * Personal / Pro mint needs sibling cloudflare/.staging.vars + wrangler (same as e2e).
  * data.json is gitignored under the plugin dir.
  *
  * If Obsidian already has this vault open, reload the plugin (or restart Obsidian)
@@ -22,13 +23,32 @@ const vault = path.join(root, 'tests', 'smoke-vault');
 const pluginDir = path.join(vault, '.obsidian', 'plugins', 'mdfriday-garden');
 const dataPath = path.join(pluginDir, 'data.json');
 
+/** Stable staging smoke accounts. Re-open reuses the same D1 user. */
+const SMOKE_ACCOUNTS = {
+	personal: {
+		runId: 'vault_personal',
+		plan: 'personal',
+		maxCustomDomains: 3,
+		storageBytes: 5 * 1024 * 1024 * 1024,
+	},
+	pro: {
+		runId: 'vault_pro',
+		plan: 'pro',
+		maxCustomDomains: 25,
+		storageBytes: 10 * 1024 * 1024 * 1024,
+	},
+};
+
 const args = new Set(process.argv.slice(2));
 const wantPersonal =
 	args.has('--personal') || process.env.SMOKE_ACCOUNT === 'personal';
+const wantPro = args.has('--pro') || process.env.SMOKE_ACCOUNT === 'pro';
 const wantGuest = args.has('--guest') || process.env.SMOKE_ACCOUNT === 'guest';
+const wantOpen = !args.has('--no-open');
 
-if (wantPersonal && wantGuest) {
-	console.error('Use only one of --personal / --guest');
+const selected = [wantPersonal, wantPro, wantGuest].filter(Boolean).length;
+if (selected > 1) {
+	console.error('Use only one of --personal / --pro / --guest');
 	process.exit(2);
 }
 
@@ -62,42 +82,86 @@ function seedStagingEndpoints(prev) {
 	};
 }
 
-async function seedPersonal() {
+async function fetchAccountQuota(apiBase, mdfKey) {
+	try {
+		const res = await fetch(`${apiBase}/v1/account`, {
+			headers: {
+				Accept: 'application/json',
+				Authorization: `Bearer ${mdfKey}`,
+				'User-Agent': 'Mozilla/5.0',
+				'X-MDFriday-Client': 'obsidian-garden/smoke-vault',
+			},
+		});
+		if (!res.ok) return null;
+		return await res.json();
+	} catch {
+		return null;
+	}
+}
+
+async function seedPlan(planName) {
+	const spec = SMOKE_ACCOUNTS[planName];
 	const creatorMod = await import(
 		pathToFileURL(path.join(root, 'tests/e2e/staging-creator.ts')).href
 	);
 	const pre = creatorMod.stagingCreatorPrereqs();
 	if (!pre.ok) {
-		console.error('Cannot mint staging Personal account. Missing:');
+		console.error(`Cannot mint staging ${planName} account. Missing:`);
 		for (const m of pre.missing) console.error(`  - ${m}`);
 		process.exit(1);
 	}
 
-	// Stable id so re-open replaces the same D1 user instead of minting forever.
-	const creator = await creatorMod.createStagingCreator('smoke', 'vault_personal', {
-		plan: 'personal',
+	const creator = await creatorMod.createStagingCreator('smoke', spec.runId, {
+		plan: spec.plan,
+		reuse: true,
 	});
+	const account = await fetchAccountQuota(creator.apiBase, creator.mdfKey);
 
 	const prev = readData();
 	const pathConfigs =
 		prev.pathConfigs && typeof prev.pathConfigs === 'object' ? prev.pathConfigs : {};
+	const quota = account?.quota && typeof account.quota === 'object' ? account.quota : {};
 	writeData(
 		seedStagingEndpoints({
 			...prev,
 			mdfKey: creator.mdfKey,
 			mdfKeyKind: 'user',
-			mdfKeyPlan: 'personal',
+			mdfKeyPlan: account?.plan || spec.plan,
 			mdfKeyEnv: 'staging',
-			mdfAccountEmail: creator.email,
-			mdfQuotaFeatures: [
-				'commerce',
-				'custom_domain',
-				'ai',
-				'rollback',
-				'permanent_retention',
-				'unlimited_projects',
-			],
-			mdfQuotaMaxCustomDomains: 1,
+			mdfAccountEmail: account?.email || creator.email,
+			mdfStorageBytes:
+				typeof account?.storageBytes === 'number' ? account.storageBytes : 0,
+			mdfQuotaStorageBytes:
+				typeof quota.storageBytes === 'number' ? quota.storageBytes : spec.storageBytes,
+			mdfContentExpiresAt:
+				typeof account?.contentExpiresAt === 'number' ? account.contentExpiresAt : null,
+			mdfProjectCount: typeof account?.projectCount === 'number' ? account.projectCount : 0,
+			mdfQuotaMaxProjects:
+				quota.maxProjects === null
+					? null
+					: typeof quota.maxProjects === 'number'
+						? quota.maxProjects
+						: null,
+			mdfQuotaRetentionDays:
+				quota.retentionDays === null
+					? null
+					: typeof quota.retentionDays === 'number'
+						? quota.retentionDays
+						: null,
+			mdfQuotaMaxCustomDomains:
+				typeof quota.maxCustomDomains === 'number'
+					? quota.maxCustomDomains
+					: spec.maxCustomDomains,
+			mdfQuotaFeatures: Array.isArray(quota.features)
+				? quota.features
+				: [
+						'commerce',
+						'custom_domain',
+						'ai',
+						'rollback',
+						'permanent_retention',
+						'unlimited_projects',
+					],
 			pathConfigs: {
 				...pathConfigs,
 				Garden: {
@@ -118,10 +182,18 @@ async function seedPersonal() {
 		}),
 	);
 
-	console.log('✓ Seeded smoke-vault as staging Personal');
+	const label = spec.plan === 'pro' ? 'Pro' : 'Personal';
+	console.log(`✓ Seeded smoke-vault as staging ${label}`);
 	console.log(`  email: ${creator.email}`);
 	console.log(`  user:  ${creator.userId}`);
-	console.log(`  plan:  ${creator.plan}`);
+	console.log(`  plan:  ${account?.plan || creator.plan}`);
+	console.log(
+		`  domains: ${
+			typeof quota.maxCustomDomains === 'number'
+				? quota.maxCustomDomains
+				: spec.maxCustomDomains
+		}`,
+	);
 	console.log(`  api:   ${creator.apiBase}`);
 	console.log('  (MDF_ key written to data.json — gitignored)');
 }
@@ -149,7 +221,7 @@ function openVault() {
 	const uri = `obsidian://open?path=${encoded}`;
 	console.log('Opening:', vault);
 	console.log('URI:', uri);
-	if (wantPersonal || wantGuest) {
+	if (wantPersonal || wantPro || wantGuest) {
 		console.log(
 			'If Obsidian already has this vault open: reload MDFriday Digital Garden (or restart Obsidian) so data.json is re-read.',
 		);
@@ -165,14 +237,19 @@ function openVault() {
 }
 
 if (wantPersonal) {
-	await seedPersonal();
+	await seedPlan('personal');
+} else if (wantPro) {
+	await seedPlan('pro');
 } else if (wantGuest) {
 	seedGuest();
 } else {
 	const prev = readData();
 	const kind = prev.mdfKeyKind || (prev.mdfKey ? 'unknown' : 'guest');
 	const plan = prev.mdfKeyPlan || '—';
-	console.log(`Opening smoke-vault as-is (kind=${kind}, plan=${plan})`);
+	const email = prev.mdfAccountEmail || '—';
+	console.log(`Opening smoke-vault as-is (kind=${kind}, plan=${plan}, email=${email})`);
 }
 
-openVault();
+if (wantOpen) {
+	openVault();
+}

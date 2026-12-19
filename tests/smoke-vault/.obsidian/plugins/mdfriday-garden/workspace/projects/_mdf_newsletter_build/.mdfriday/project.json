@@ -3,9 +3,51 @@
   "name": "_mdf_newsletter_build",
   "type": "site",
   "createdAt": 1796902509245,
-  "updatedAt": 1796902730286,
+  "updatedAt": 1797674339833,
   "workspaceId": "workspace-1794010692366-bfb665aeb",
   "buildHistory": [
+    {
+      "timestamp": 1797674339734,
+      "type": "build",
+      "success": true,
+      "duration": 99
+    },
+    {
+      "timestamp": 1797674171183,
+      "type": "build",
+      "success": true,
+      "duration": 40
+    },
+    {
+      "timestamp": 1797674159926,
+      "type": "build",
+      "success": true,
+      "duration": 38
+    },
+    {
+      "timestamp": 1797674145581,
+      "type": "build",
+      "success": true,
+      "duration": 150
+    },
+    {
+      "timestamp": 1797673222179,
+      "type": "build",
+      "success": true,
+      "duration": 122
+    },
+    {
+      "timestamp": 1797672369865,
+      "type": "build",
+      "success": true,
+      "duration": 69
+    },
+    {
+      "timestamp": 1797669728527,
+      "type": "build",
+      "success": true,
+      "duration": 139
+    },
     {
       "timestamp": 1796902509259,
       "type": "build",
@@ -14,10 +56,10 @@
     }
   ],
   "cloudflare": {
-    "cloudflareProjectId": "p_a70ae828d50391faafa25acacc9d60a3",
+    "cloudflareProjectId": "p_76caf071e412a45f0fb522ada0138564",
     "hostingMode": "custom",
-    "boundAt": 1796902557868,
-    "siteId": "Kth1sX",
+    "boundAt": 1797674160652,
+    "siteId": "1jyF0b",
     "publicBaseUrl": "https://share.fsky.top"
   }
 }

@@ -5,18 +5,20 @@
 		type CampaignComposerMode
 	} from '@mdfriday/ui/campaign-composer';
 	import { AddSendingAddressDialog } from '@mdfriday/ui/add-sending-address-dialog';
-	import type { AddDomainChoice, AddDomainStage } from '@mdfriday/ui/add-domain-flow';
+	import type {
+		AddDomainChoice,
+		AddDomainResult,
+		AddDomainStage
+	} from '@mdfriday/ui/add-domain-flow';
 	import type {
 		CampaignComposerOptions,
 		CampaignDeliveryStats,
 		CampaignDraft,
 		CampaignJobDetail,
-		CampaignSendPhase,
-		CampaignSenderOption
+		CampaignSendPhase
 	} from '@mdfriday/ui/campaigns-shared';
 	import type { DomainAutoPhase, DomainDnsRecord } from '@mdfriday/ui/domains-shared';
 	import {
-		addStudioSender,
 		fakeCampaignTestSend,
 		getCampaignJob,
 		loadCampaignComposerOptions,
@@ -85,8 +87,11 @@
 		identityTitle: t('campaigns_step_identity'),
 		identityDescription: t('campaigns_step_identity_desc'),
 		fromAddress: t('campaigns_from_address'),
-		selectSender: t('campaigns_select_sender'),
-		addSendingAddress: t('campaigns_add_sender'),
+		emailDomain: t('campaigns_email_domain'),
+		selectDomain: t('campaigns_select_domain'),
+		mailbox: t('campaigns_mailbox'),
+		mailboxPlaceholder: t('campaigns_mailbox_ph'),
+		addEmailDomain: t('campaigns_add_domain'),
 		replyTo: t('campaigns_reply_to'),
 		replyToPlaceholder: t('campaigns_reply_ph'),
 		testSendTitle: t('campaigns_step_test'),
@@ -117,7 +122,8 @@
 		forms: [],
 		themes: [],
 		files: [],
-		senders: []
+		senders: [],
+		emailDomains: []
 	});
 	let loading = $state(true);
 	let draft = $state<CampaignDraft>({
@@ -127,6 +133,8 @@
 		fileId: '',
 		themeId: '',
 		senderId: '',
+		senderDomainId: '',
+		senderLocalPart: 'newsletter',
 		replyTo: '',
 		testEmail: ''
 	});
@@ -173,15 +181,15 @@
 	$effect(() => {
 		let cancelled = false;
 		loading = true;
-		void loadCampaignComposerOptions()
+		void loadCampaignComposerOptions(plugin)
 			.then((next) => {
 				if (cancelled) return;
 				options = next;
-				if (!draft.senderId && next.senders[0]) {
+				if (!draft.senderDomainId && next.emailDomains[0]) {
 					draft = {
 						...draft,
-						senderId: next.senders[0].id,
-						replyTo: next.senders[0].replyTo || draft.replyTo
+						senderDomainId: next.emailDomains[0].id,
+						senderLocalPart: draft.senderLocalPart || 'newsletter'
 					};
 				}
 				if (!draft.themeId && next.themes[0]) {
@@ -214,10 +222,12 @@
 		const fileId = draft.fileId;
 		const themeId = draft.themeId;
 		const subject = draft.subject;
-		const senderId = draft.senderId;
+		const senderDomainId = draft.senderDomainId;
+		const senderLocalPart = draft.senderLocalPart;
 		const files = options.files;
 		const themes = options.themes;
 		const senders = options.senders;
+		const emailDomains = options.emailDomains;
 		if (files.length === 0 || !fileId || !themeId) {
 			previewSrc = '';
 			previewBuilding = false;
@@ -231,11 +241,19 @@
 			formId: draft.formId,
 			fileId,
 			themeId,
-			senderId,
+			senderId: draft.senderId,
+			senderDomainId,
+			senderLocalPart,
 			replyTo: draft.replyTo,
 			testEmail: draft.testEmail
 		};
-		const optsSnap: CampaignComposerOptions = { forms: options.forms, themes, files, senders };
+		const optsSnap: CampaignComposerOptions = {
+			forms: options.forms,
+			themes,
+			files,
+			senders,
+			emailDomains
+		};
 
 		const token = ++previewToken;
 		previewBuilding = true;
@@ -270,7 +288,7 @@
 		testing = true;
 		error = '';
 		try {
-			await fakeCampaignTestSend(draft);
+			await fakeCampaignTestSend(draft, plugin);
 			new Notice(t('campaigns_test_sent', { email: draft.testEmail }));
 		} catch (err) {
 			error = err instanceof Error ? err.message : t('campaigns_test_failed');
@@ -299,7 +317,7 @@
 		verifyingCredential = true;
 		domainError = '';
 		try {
-			await verifySenderCredential(choice);
+			await verifySenderCredential(choice, plugin);
 		} catch (err) {
 			domainError = err instanceof Error ? err.message : t('add_domain_verify_failed');
 			throw err;
@@ -320,10 +338,10 @@
 						autoPercentage = state.percentage;
 						autoMessage = state.message;
 					}
-				});
+				}, choice);
 				return;
 			}
-			const records = await registerSenderDomain(hostname, choice);
+			const records = await registerSenderDomain(hostname, choice, plugin);
 			ownershipRecords = records.ownership;
 		} catch (err) {
 			domainError = err instanceof Error ? err.message : t('add_domain_register_failed');
@@ -336,7 +354,7 @@
 		domainBusy = true;
 		domainError = '';
 		try {
-			await verifySenderOwnership();
+			await verifySenderOwnership(plugin);
 		} catch (err) {
 			domainError = err instanceof Error ? err.message : t('add_domain_ownership_failed');
 		} finally {
@@ -344,15 +362,24 @@
 		}
 	}
 
-	function onSenderComplete(sender: CampaignSenderOption) {
-		addStudioSender(sender);
-		options = { ...options, senders: [sender, ...options.senders] };
-		draft = {
-			...draft,
-			senderId: sender.id,
-			replyTo: sender.replyTo || draft.replyTo
-		};
-		new Notice(t('campaigns_sender_ready', { email: sender.fromEmail }));
+	async function onEmailDomainReady(result: AddDomainResult) {
+		try {
+			const next = await loadCampaignComposerOptions(plugin);
+			options = next;
+			const host = result.hostname.trim().toLowerCase();
+			const match =
+				next.emailDomains.find((row) => row.domain === host) || next.emailDomains[0];
+			if (match) {
+				draft = {
+					...draft,
+					senderDomainId: match.id,
+					senderLocalPart: draft.senderLocalPart || 'newsletter'
+				};
+			}
+			new Notice(t('campaigns_domain_ready', { domain: host || result.hostname }));
+		} catch (err) {
+			console.log('[studio]', 'campaign-domain-refresh-failed', err);
+		}
 	}
 </script>
 
@@ -368,7 +395,7 @@
 		forms={options.forms}
 		themes={options.themes}
 		files={options.files}
-		senders={options.senders}
+		emailDomains={options.emailDomains}
 		{previewSrc}
 		{previewBuilding}
 		{previewPercentage}
@@ -416,7 +443,8 @@
 	{onVerifyCredential}
 	{onRegisterDomain}
 	{onVerifyOwnership}
-	onComplete={onSenderComplete}
+	finishOnDomainReady
+	onDomainDone={onEmailDomainReady}
 />
 
 <style>

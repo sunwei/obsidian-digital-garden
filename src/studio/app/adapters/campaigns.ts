@@ -1,77 +1,51 @@
 /**
- * Fake Campaigns adapter for Studio UI development.
- * Includes a long-running send queue (resume from list) and Agent-style preview builds.
+ * Studio Campaigns adapter — newsletter build, preview, send, and sending-domain setup.
  */
 import {
 	campaignSendPhases,
 	campaignStatusLabel,
 	emptyDeliveryStats,
+	formatCampaignFromAddress,
 	type CampaignComposerOptions,
 	type CampaignDeliveryStats,
 	type CampaignDraft,
+	type CampaignEmailDomainOption,
 	type CampaignJobDetail,
 	type CampaignOverview,
 	type CampaignRow,
 	type CampaignSendPhase,
-	type CampaignSenderOption
+	type CampaignSenderOption,
+	type CampaignStatus
 } from '@mdfriday/ui/campaigns-shared';
 import type { AddDomainChoice } from '@mdfriday/ui/add-domain-flow';
 import {
-	fakeOwnershipRecords,
-	fakeRegisterDomain,
-	fakeVerifyCredential,
-	fakeVerifyOwnership,
-	runFakeAutomaticSetup
+	registerStudioDomain,
+	runStudioAutomaticSetup,
+	verifyDomainCredential,
+	verifyStudioOwnership
 } from './add-domain';
 import type { DomainAutoPhase, DomainDnsRecord } from '@mdfriday/ui/domains-shared';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
+import { TFile } from 'obsidian';
+import {
+	buildNewsletterIssue,
+	ensureRemoteNewsletterProject,
+	getNewsletterService,
+	publishNewsletterAssets
+} from '../../../newsletter/newsletter-service';
+import { slugifyNewsletterIssue } from '../../../newsletter/newsletter-core';
+import { asArray, asNumber, asString, formatDay, listStudioRemoteProjects, studioApi } from './studio-api';
+import { themeApiService } from '../../../theme/themeApiService';
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-let senders: CampaignSenderOption[] = [
-	{
-		id: 'snd-1',
-		fromEmail: 'newsletter@mail.example.com',
-		fromName: 'MDFriday Notes',
-		replyTo: 'editor@example.com',
-		domainHost: 'mail.example.com'
-	}
-];
-
-const historyCampaigns: CampaignRow[] = [
-	{
-		id: 'camp-1',
-		name: 'March essay',
-		sourceLabel: 'Homepage subscribe',
-		sentAtLabel: '12 Mar 2026, 09:40',
-		recipientsCount: 512,
-		status: 'delivered',
-		statusLabel: undefined
-	},
-	{
-		id: 'camp-2',
-		name: 'Product update',
-		sourceLabel: 'Docs sidebar form',
-		sentAtLabel: '28 Feb 2026, 16:12',
-		recipientsCount: 388,
-		status: 'delivered',
-		statusLabel: undefined
-	},
-	{
-		id: 'camp-3',
-		name: 'Welcome series #1',
-		sourceLabel: 'Homepage subscribe + Import',
-		sentAtLabel: '4 Jan 2026, 11:05',
-		recipientsCount: 384,
-		status: 'delivered',
-		statusLabel: undefined
-	}
-];
+const jobs = new Map<string, JobRecord>();
+const previewUrls = new Map<string, string>();
+const campaignProject = new Map<string, string>();
+let lastEmailDomainId = '';
 
 type JobRecord = CampaignJobDetail & {
-	draft: CampaignDraft;
 	plugin: FridayPlugin;
+	projectId: string;
 	listeners: Set<(job: CampaignJobDetail) => void>;
 	timer?: ReturnType<typeof setTimeout>;
 };
@@ -104,8 +78,13 @@ function localizedSendPhases(plugin: FridayPlugin) {
 	}));
 }
 
-const jobs = new Map<string, JobRecord>();
-const previewUrls = new Map<string, string>();
+function mapStatus(status: string): CampaignStatus {
+	if (status === 'queueing' || status === 'sending') return 'sending';
+	if (status === 'sent') return 'delivered';
+	if (status === 'failed') return 'failed';
+	if (status === 'paused') return 'paused';
+	return 'draft';
+}
 
 function snapshotJob(job: JobRecord): CampaignJobDetail {
 	return {
@@ -127,44 +106,67 @@ function notify(job: JobRecord) {
 	for (const listener of job.listeners) listener(snap);
 }
 
-function jobToRow(job: JobRecord): CampaignRow {
+function deliveryFrom(row: Record<string, unknown> | { totalRecipients?: number; sentCount?: number; deliveredCount?: number }, progress?: Record<string, unknown>): CampaignDeliveryStats {
+	const total = asNumber((row as Record<string, unknown>).totalRecipients ?? (row as { totalRecipients?: number }).totalRecipients);
+	const sent = progress ? asNumber(progress.sent) + asNumber(progress.delivered) : asNumber((row as Record<string, unknown>).sentCount);
+	const delivered = progress ? asNumber(progress.delivered) : asNumber((row as Record<string, unknown>).deliveredCount);
+	const failed = progress ? asNumber(progress.failed) + asNumber(progress.bounced) : 0;
 	return {
-		id: job.id,
-		name: job.name,
-		sourceLabel: job.sourceLabel,
-		sentAtLabel:
-			job.status === 'sending'
-				? studioT(job.plugin, 'campaigns_status_sending')
-				: studioT(job.plugin, 'audience_just_now'),
-		recipientsCount: job.delivery.total,
-		status: job.status,
-		statusLabel: campaignStatusLabel(job.status, campaignStatusCopy(job.plugin)),
-		delivery: { ...job.delivery }
+		total,
+		sent,
+		delivered,
+		failed,
+		queued: progress ? asNumber(progress.queued) : Math.max(0, total - sent - failed),
+		sending: progress ? asNumber(progress.sending) : 0
 	};
 }
 
+async function newsletterProjectId(plugin: FridayPlugin): Promise<string | null> {
+	const svc = getNewsletterService(plugin);
+	if (!svc) return null;
+	const listed = await svc.listNewsletterProjects();
+	return listed.success && listed.data?.[0]?.id ? listed.data[0].id : null;
+}
+
 export async function loadCampaignOverview(plugin: FridayPlugin): Promise<CampaignOverview> {
-	await sleep(120);
-	const live = [...jobs.values()].map(jobToRow);
+	const svc = getNewsletterService(plugin);
+	const projectId = await newsletterProjectId(plugin);
+	const rows = svc && projectId ? await svc.listCampaigns(projectId) : { success: false as const, data: [] };
+	const campaigns: CampaignRow[] = (rows.success && rows.data ? rows.data : []).map((row) => {
+		const status = mapStatus(row.status);
+		return {
+			id: row.id,
+			name: row.subject,
+			sourceLabel: studioT(plugin, 'campaigns_audience'),
+			sentAtLabel: formatDay(row.completedAt || row.queuedAt || row.createdAt) || studioT(plugin, 'campaigns_status_draft'),
+			recipientsCount: row.totalRecipients,
+			status,
+			statusLabel: campaignStatusLabel(status, campaignStatusCopy(plugin)),
+			delivery: deliveryFrom(row as unknown as Record<string, unknown>)
+		};
+	});
+	const live = [...jobs.values()].map((job) => ({
+		id: job.id,
+		name: job.name,
+		sourceLabel: job.sourceLabel,
+		sentAtLabel: job.status === 'sending' ? studioT(plugin, 'campaigns_status_sending') : studioT(plugin, 'audience_just_now'),
+		recipientsCount: job.delivery.total,
+		status: job.status,
+		statusLabel: campaignStatusLabel(job.status, campaignStatusCopy(plugin)),
+		delivery: { ...job.delivery }
+	}));
 	const liveIds = new Set(live.map((c) => c.id));
-	const campaigns = [
-		...live,
-		...historyCampaigns
-			.filter((c) => !liveIds.has(c.id))
-			.map((c) => ({
-				...c,
-				statusLabel: campaignStatusLabel(c.status, campaignStatusCopy(plugin))
-			}))
-	];
-	const deliveredRecipients =
-		campaigns.reduce((sum, c) => sum + (c.status === 'delivered' ? c.recipientsCount : 0), 0) ||
-		1284;
+	const merged = [...live, ...campaigns.filter((c) => !liveIds.has(c.id))];
+	const deliveredRecipients = merged.reduce(
+		(sum, c) => sum + (c.status === 'delivered' ? c.recipientsCount : 0),
+		0
+	);
 	return {
 		metrics: [
 			{
 				id: 'sent',
 				label: studioT(plugin, 'campaigns_metric_sent'),
-				value: String(campaigns.filter((c) => c.status !== 'draft').length),
+				value: String(merged.filter((c) => c.status !== 'draft').length),
 				hint: studioT(plugin, 'campaigns_metric_sent_hint'),
 				tone: 'up'
 			},
@@ -176,82 +178,98 @@ export async function loadCampaignOverview(plugin: FridayPlugin): Promise<Campai
 				tone: 'neutral'
 			}
 		],
-		campaigns
+		campaigns: merged
 	};
 }
 
-export async function loadCampaignComposerOptions(): Promise<CampaignComposerOptions> {
-	await sleep(100);
-	return {
-		forms: [
-			{
-				id: 'form-home',
-				title: 'Homepage subscribe',
-				subscriberCount: 512,
-				siteLabel: 'Personal site'
-			},
-			{
-				id: 'form-docs',
-				title: 'Docs sidebar form',
-				subscriberCount: 388,
-				siteLabel: 'Docs'
-			},
-			{
-				id: 'form-course',
-				title: 'Course waitlist',
-				subscriberCount: 96,
-				siteLabel: 'Course hub'
-			}
-		],
-		themes: [
-			{ id: 'theme-essay', label: 'Essay' },
-			{ id: 'theme-digest', label: 'Digest' },
-			{ id: 'theme-plain', label: 'Plain' }
-		],
-		files: [
-			{ id: 'note-march', path: 'Newsletters/2026-03-essay.md', title: '2026-03-essay' },
-			{ id: 'note-update', path: 'Newsletters/product-update.md', title: 'product-update' },
-			{ id: 'note-welcome', path: 'Writing/welcome.md', title: 'welcome' },
-			{ id: 'note-deep', path: 'Projects/ship-notes.md', title: 'ship-notes' }
-		],
-		senders: [...senders]
-	};
+export async function loadCampaignComposerOptions(plugin?: FridayPlugin): Promise<CampaignComposerOptions> {
+	if (!plugin) return { forms: [], themes: [], files: [], senders: [], emailDomains: [] };
+	const projects = await listStudioRemoteProjects(plugin);
+	const forms: CampaignComposerOptions['forms'] = [];
+	for (const project of projects) {
+		const [formsRes, subsRes] = await Promise.all([
+			studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(project.id)}/forms`),
+			studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(project.id)}/subscriptions`)
+		]);
+		const count = asArray(subsRes.json?.subscriptions).filter((row) => asString(row.status) === 'subscribed').length;
+		const rows = asArray(formsRes.json?.forms);
+		if (rows.length === 0) {
+			forms.push({
+				id: project.id,
+				title: project.name,
+				subscriberCount: count,
+				siteLabel: project.name
+			});
+			continue;
+		}
+		for (const row of rows) {
+			forms.push({
+				id: `${project.id}:${asString(row.id)}`,
+				title: asString(row.title) || project.name,
+				subscriberCount: count,
+				siteLabel: project.name
+			});
+		}
+	}
+	const catalog = await themeApiService.getAllThemes(plugin).catch(() => []);
+	const themes = (catalog ?? [])
+		.filter((entry) => /email|newsletter|essay/i.test(`${entry.slug} ${entry.name ?? ''}`))
+		.slice(0, 8)
+		.map((entry) => ({ id: entry.slug, label: entry.name || entry.slug }));
+	if (themes.length === 0) themes.push({ id: 'essay', label: studioT(plugin, 'campaigns_theme') });
+	const files = plugin.app.vault
+		.getMarkdownFiles()
+		.filter((file) => !file.path.startsWith('_mdf_'))
+		.slice(0, 80)
+		.map((file) => ({ id: file.path, path: file.path, title: file.basename }));
+	const senders = await listStudioSenders(plugin);
+	const emailDomains = await listStudioEmailDomains(plugin);
+	return { forms, themes, files, senders, emailDomains };
 }
 
-function escapeHtml(value: string): string {
-	return value
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;');
+function sourceProjectId(formId: string): string {
+	return formId.includes(':') ? formId.split(':')[0] : formId;
 }
 
-function buildPreviewDocument(
+function noteFromDraft(plugin: FridayPlugin, draft: CampaignDraft): TFile | null {
+	const file = plugin.app.vault.getAbstractFileByPath(draft.fileId);
+	return file instanceof TFile ? file : null;
+}
+
+const LOCAL_PART_RE = /^[a-z0-9][a-z0-9._+-]{0,63}$/;
+
+function campaignIdentity(
 	plugin: FridayPlugin,
 	draft: CampaignDraft,
-	options: CampaignComposerOptions
-): string {
-	const file = options.files.find((f) => f.id === draft.fileId);
-	const theme = options.themes.find((t) => t.id === draft.themeId);
-	const sender = options.senders.find((s) => s.id === draft.senderId);
-	const title = draft.subject || file?.title || file?.path || studioT(plugin, 'campaigns_untitled_subject');
-	const noteTitle = file?.title || file?.path || studioT(plugin, 'campaigns_preview_note_fallback');
-	const body = studioT(plugin, 'campaigns_preview_body', { title: noteTitle });
-	return `<!doctype html><html><head><meta charset="utf-8"><style>
-body{margin:0;font-family:Georgia,serif;color:#111;background:#fff}
-.wrap{padding:28px 24px;max-width:560px;margin:0 auto}
-h1{font-size:22px;line-height:1.3;margin:0 0 12px}
-p{font-size:15px;line-height:1.6;margin:0 0 12px;color:#333}
-.meta{font-size:12px;color:#64748b;margin-bottom:18px}
-</style></head><body><div class="wrap">
-<p class="meta">${escapeHtml(studioT(plugin, 'campaigns_preview_theme'))}: ${escapeHtml(theme?.label || '—')} · ${escapeHtml(studioT(plugin, 'campaigns_preview_source'))}: ${escapeHtml(file?.path || '—')}</p>
-<h1>${escapeHtml(title)}</h1>
-<p>${escapeHtml(body)}</p>
-<p>${escapeHtml(studioT(plugin, 'campaigns_preview_thanks'))}<br/>${escapeHtml(sender?.fromName || studioT(plugin, 'campaigns_from_fallback'))}</p>
-</div></body></html>`;
+	options: CampaignComposerOptions,
+	opts?: { allowFallbackHost?: boolean }
+): { domainId: string; domain: string; localPart: string; fromName: string; replyTo: string } {
+	const selected = options.emailDomains.find((row) => row.id === draft.senderDomainId);
+	const localPart = (draft.senderLocalPart.trim() || 'newsletter').toLowerCase();
+	if (!LOCAL_PART_RE.test(localPart)) {
+		throw new Error(studioT(plugin, 'campaigns_invalid_mailbox'));
+	}
+	if (!selected) {
+		if (opts?.allowFallbackHost) {
+			return {
+				domainId: '',
+				domain: 'mail.example.com',
+				localPart,
+				fromName: plugin.app.vault.getName() || 'Newsletter',
+				replyTo: draft.replyTo.trim()
+			};
+		}
+		throw new Error(studioT(plugin, 'campaigns_need_domain'));
+	}
+	return {
+		domainId: selected.id,
+		domain: selected.domain,
+		localPart,
+		fromName: plugin.app.vault.getName() || 'Newsletter',
+		replyTo: draft.replyTo.trim()
+	};
 }
 
-/** Agent-style local preview: progress callbacks, then a blob URL for the iframe. */
 export async function runFakeEmailPreviewBuild(
 	plugin: FridayPlugin,
 	draft: CampaignDraft,
@@ -259,151 +277,106 @@ export async function runFakeEmailPreviewBuild(
 	onProgress?: (pct: number, message: string) => void
 ): Promise<{ url: string }> {
 	if (!draft.fileId || !draft.themeId) throw new Error(studioT(plugin, 'campaigns_preview_need_note'));
-	const key = `${draft.fileId}:${draft.themeId}:${draft.subject}`;
+	const key = `${draft.fileId}:${draft.themeId}:${draft.subject}:${draft.senderDomainId}:${draft.senderLocalPart}`;
 	const existing = previewUrls.get(key);
 	if (existing) {
 		onProgress?.(100, studioT(plugin, 'campaigns_preview_cached'));
 		return { url: existing };
 	}
-
-	const steps = [
-		{ pct: 12, message: studioT(plugin, 'campaigns_preview_resolving') },
-		{ pct: 34, message: studioT(plugin, 'campaigns_preview_loading_theme') },
-		{ pct: 58, message: studioT(plugin, 'campaigns_preview_rendering') },
-		{ pct: 78, message: studioT(plugin, 'campaigns_preview_inlining') },
-		{ pct: 92, message: studioT(plugin, 'campaigns_preview_starting') }
-	];
-	for (const step of steps) {
-		onProgress?.(step.pct, step.message);
-		await sleep(280);
-	}
-
-	const html = buildPreviewDocument(plugin, draft, options);
-	const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+	onProgress?.(20, studioT(plugin, 'campaigns_preview_resolving'));
+	const note = noteFromDraft(plugin, draft);
+	if (!note) throw new Error(studioT(plugin, 'campaigns_preview_need_note'));
+	const identity = campaignIdentity(plugin, draft, options, { allowFallbackHost: true });
+	const host = identity.domain;
+	onProgress?.(55, studioT(plugin, 'campaigns_preview_rendering'));
+	const built = await buildNewsletterIssue(plugin, note, {
+		newsletterHost: host,
+		issueSlug: slugifyNewsletterIssue(draft.subject || note.basename),
+		webVisibility: 'email_only',
+		siteName: identity.fromName,
+		subject: draft.subject.trim() || note.basename,
+		fromLocalPart: identity.localPart
+	});
+	const url = URL.createObjectURL(new Blob([built.artifact.emailHtml], { type: 'text/html' }));
 	previewUrls.set(key, url);
 	onProgress?.(100, studioT(plugin, 'campaigns_preview_ready'));
 	return { url };
 }
 
-export async function fakeCampaignTestSend(_draft: CampaignDraft): Promise<void> {
-	await sleep(700);
+export async function fakeCampaignTestSend(draft: CampaignDraft, plugin?: FridayPlugin): Promise<void> {
+	if (!plugin) throw new Error('plugin required');
+	const options = await loadCampaignComposerOptions(plugin);
+	const job = await prepareCampaign(plugin, draft, options);
+	const svc = getNewsletterService(plugin);
+	if (!svc) throw new Error(studioT(plugin, 'campaigns_test_failed'));
+	const email = draft.testEmail.trim();
+	if (!email) throw new Error(studioT(plugin, 'campaigns_test_failed'));
+	const res = await svc.sendTest(job.projectId, job.campaignId, [email]);
+	if (!res.success) throw new Error(res.error || studioT(plugin, 'campaigns_test_failed'));
+	const failed = res.data?.results?.find((row) => row.outcome === 'failed');
+	if (failed) throw new Error(failed.error || studioT(plugin, 'campaigns_test_failed'));
 }
 
-function advanceDelivery(
-	delivery: CampaignDeliveryStats,
-	chunk: number
-): CampaignDeliveryStats {
-	const remaining = Math.max(0, delivery.total - delivery.sent - delivery.failed);
-	const take = Math.min(remaining, chunk);
-	const failTake = take > 8 ? 1 : 0;
-	const sentTake = take - failTake;
-	const nextSent = delivery.sent + sentTake;
-	const nextFailed = delivery.failed + failTake;
-	const nextDelivered = Math.min(nextSent, delivery.delivered + Math.max(0, sentTake - 1));
-	const done = nextSent + nextFailed;
-	return {
-		total: delivery.total,
-		sent: nextSent,
-		failed: nextFailed,
-		delivered: nextDelivered,
-		queued: Math.max(0, delivery.total - done),
-		sending: done < delivery.total ? Math.min(12, delivery.total - done) : 0
-	};
-}
-
-async function tickJob(job: JobRecord) {
-	const phases = job.phases;
-	const runningIdx = phases.findIndex((p) => p.status === 'running');
-	const pendingIdx = phases.findIndex((p) => p.status === 'pending');
-	const idx = runningIdx >= 0 ? runningIdx : pendingIdx;
-	if (idx < 0) return;
-
-	if (phases[idx].status === 'pending') {
-		phases[idx] = { ...phases[idx], status: 'running' };
-		job.message =
-			phases[idx].id === 'deliver'
-				? studioT(job.plugin, 'campaigns_delivering')
-				: `${phases[idx].label}…`;
-		job.percentage = Math.round((idx / phases.length) * 100);
-		notify(job);
-		job.timer = setTimeout(() => void tickJob(job), phases[idx].id === 'deliver' ? 450 : 380);
-		return;
-	}
-
-	if (phases[idx].id === 'deliver') {
-		job.delivery = advanceDelivery(job.delivery, 48);
-		const done = job.delivery.sent + job.delivery.failed >= job.delivery.total;
-		job.message = studioT(job.plugin, 'campaigns_progress_line', {
-			sent: job.delivery.sent,
-			total: job.delivery.total,
-			delivered: job.delivery.delivered,
-			failed: job.delivery.failed
-		});
-		job.percentage = Math.min(
-			96,
-			Math.round(55 + (job.delivery.sent / Math.max(1, job.delivery.total)) * 40)
-		);
-		notify(job);
-		if (!done) {
-			job.timer = setTimeout(() => void tickJob(job), 420);
-			return;
-		}
-	}
-
-	phases[idx] = { ...phases[idx], status: 'complete' };
-	const nextPending = phases.findIndex((p) => p.status === 'pending');
-	if (nextPending < 0) {
-		job.status = 'delivered';
-		job.percentage = 100;
-		job.message = studioT(job.plugin, 'campaigns_complete');
-		job.delivery = {
-			...job.delivery,
-			queued: 0,
-			sending: 0,
-			delivered: Math.max(job.delivery.delivered, job.delivery.sent)
-		};
-		notify(job);
-		historyCampaigns.unshift(jobToRow(job));
-		return;
-	}
-
-	job.timer = setTimeout(() => void tickJob(job), 120);
-}
-
-export function startCampaignSendJob(
+async function prepareCampaign(
 	plugin: FridayPlugin,
 	draft: CampaignDraft,
 	options: CampaignComposerOptions
-): CampaignJobDetail {
-	const form = options.forms.find((f) => f.id === draft.formId);
-	const sender = options.senders.find((s) => s.id === draft.senderId);
-	const total = form?.subscriberCount ?? 0;
-	const id = `camp-live-${Date.now()}`;
-	const job: JobRecord = {
-		id,
-		name: draft.name.trim() || draft.subject.trim() || studioT(plugin, 'campaigns_untitled'),
-		subject: draft.subject.trim() || studioT(plugin, 'campaigns_untitled_subject'),
-		sourceLabel: form?.title || studioT(plugin, 'campaigns_audience'),
-		fromEmail: sender?.fromEmail || 'newsletter@example.com',
-		status: 'sending',
-		phases: localizedSendPhases(plugin),
-		percentage: 0,
-		message: studioT(plugin, 'campaigns_queued'),
-		delivery: emptyDeliveryStats(total),
-		draft: { ...draft },
-		plugin,
-		listeners: new Set()
+): Promise<{ projectId: string; campaignId: string; builtHtml: string }> {
+	const svc = getNewsletterService(plugin);
+	if (!svc) throw new Error(studioT(plugin, 'campaigns_preview_failed'));
+	const identity = campaignIdentity(plugin, draft, options);
+	const note = noteFromDraft(plugin, draft);
+	if (!note) throw new Error(studioT(plugin, 'campaigns_preview_need_note'));
+	const host = identity.domain;
+	const built = await buildNewsletterIssue(plugin, note, {
+		newsletterHost: host,
+		issueSlug: slugifyNewsletterIssue(draft.subject || note.basename),
+		webVisibility: 'email_only',
+		siteName: identity.fromName,
+		subject: draft.subject.trim() || note.basename,
+		fromLocalPart: identity.localPart
+	});
+	const project = await ensureRemoteNewsletterProject(plugin, identity.fromName);
+	if (project.success === false) throw new Error(project.error);
+	const published = await publishNewsletterAssets(plugin, {
+		localProjectName: built.projectName,
+		remoteProjectId: project.projectId,
+		newsletterHost: host,
+		issueSlug: slugifyNewsletterIssue(draft.subject || note.basename),
+		webVisibility: 'email_only',
+		theme: built.theme
+	});
+	const sourceId = sourceProjectId(draft.formId);
+	if (!sourceId) throw new Error(studioT(plugin, 'campaigns_select_form'));
+	const created = await svc.createCampaign(project.projectId, {
+		domainId: identity.domainId,
+		fromLocalPart: identity.localPart,
+		fromName: identity.fromName,
+		replyTo: identity.replyTo || null,
+		releaseId: published.releaseId,
+		subject: draft.subject.trim() || draft.name.trim() || note.basename,
+		emailHtml: built.artifact.emailHtml,
+		emailText: built.artifact.emailText,
+		webVisibility: 'email_only',
+		webUrl: null,
+		audienceFilter: { sourceProjectIds: [sourceId] },
+		trackOpens: true,
+		trackClicks: true
+	});
+	if (!created.success || !created.data?.campaign?.id) {
+		throw new Error(created.error || studioT(plugin, 'campaigns_test_failed'));
+	}
+	campaignProject.set(created.data.campaign.id, project.projectId);
+	return {
+		projectId: project.projectId,
+		campaignId: created.data.campaign.id,
+		builtHtml: built.artifact.emailHtml
 	};
-	jobs.set(id, job);
-	job.timer = setTimeout(() => void tickJob(job), 200);
-	return snapshotJob(job);
 }
 
 function completedPhases(plugin: FridayPlugin, failed = false): CampaignSendPhase[] {
 	const phases = localizedSendPhases(plugin);
-	if (!failed) {
-		return phases.map((phase) => ({ ...phase, status: 'complete' as const }));
-	}
+	if (!failed) return phases.map((phase) => ({ ...phase, status: 'complete' as const }));
 	return phases.map((phase, index) => ({
 		...phase,
 		status:
@@ -415,82 +388,133 @@ function completedPhases(plugin: FridayPlugin, failed = false): CampaignSendPhas
 	}));
 }
 
-/** History / completed rows are not always in the live job map — materialize for the progress sheet. */
-function rowToJobDetail(plugin: FridayPlugin, row: CampaignRow): CampaignJobDetail {
-	const failed = row.status === 'failed';
-	const total = row.recipientsCount;
-	const delivery =
-		row.delivery ??
-		(failed
-			? {
-					total,
-					sent: Math.max(0, total - Math.ceil(total * 0.08)),
-					delivered: Math.max(0, total - Math.ceil(total * 0.12)),
-					failed: Math.ceil(total * 0.08),
-					queued: 0,
-					sending: 0
-				}
-			: {
-					total,
-					sent: total,
-					delivered: total,
-					failed: 0,
-					queued: 0,
-					sending: 0
-				});
+async function pollJob(job: JobRecord) {
+	const svc = getNewsletterService(job.plugin);
+	if (!svc) return;
+	const detail = await svc.getCampaign(job.projectId, job.id);
+	if (!detail.success || !detail.data) {
+		job.timer = setTimeout(() => void pollJob(job), 3000);
+		return;
+	}
+	const status = mapStatus(detail.data.campaign.status);
+	job.status = status;
+	job.delivery = deliveryFrom(detail.data.campaign as unknown as Record<string, unknown>, detail.data.progress as unknown as Record<string, unknown>);
+	job.percentage = status === 'sending' ? Math.min(96, 40 + Math.round((job.delivery.sent / Math.max(1, job.delivery.total)) * 55)) : 100;
+	job.message =
+		status === 'sending'
+			? studioT(job.plugin, 'campaigns_progress_line', {
+					sent: job.delivery.sent,
+					total: job.delivery.total,
+					delivered: job.delivery.delivered,
+					failed: job.delivery.failed
+				})
+			: status === 'failed'
+				? studioT(job.plugin, 'campaigns_status_failed')
+				: studioT(job.plugin, 'campaigns_complete');
+	if (status !== 'sending') {
+		job.phases = completedPhases(job.plugin, status === 'failed');
+		notify(job);
+		return;
+	}
+	notify(job);
+	job.timer = setTimeout(() => void pollJob(job), 3000);
+}
 
-	return {
-		id: row.id,
-		name: row.name,
-		subject: row.name,
-		sourceLabel: row.sourceLabel,
-		fromEmail: senders[0]?.fromEmail || 'newsletter@mail.example.com',
-		status: row.status,
-		phases: completedPhases(plugin, failed),
-		percentage: 100,
-		message: failed ? studioT(plugin, 'campaigns_status_failed') : studioT(plugin, 'campaigns_complete'),
-		delivery
+export function startCampaignSendJob(
+	plugin: FridayPlugin,
+	draft: CampaignDraft,
+	options: CampaignComposerOptions
+): CampaignJobDetail {
+	const form = options.forms.find((f) => f.id === draft.formId);
+	const sender = options.senders.find((s) => s.id === draft.senderId);
+	const selectedDomain = options.emailDomains.find((d) => d.id === draft.senderDomainId);
+	const id = `camp-pending-${Date.now()}`;
+	const job: JobRecord = {
+		id,
+		name: draft.name.trim() || draft.subject.trim() || studioT(plugin, 'campaigns_untitled'),
+		subject: draft.subject.trim() || studioT(plugin, 'campaigns_untitled_subject'),
+		sourceLabel: form?.title || studioT(plugin, 'campaigns_audience'),
+		fromEmail: selectedDomain
+			? formatCampaignFromAddress(draft.senderLocalPart, selectedDomain.domain)
+			: sender?.fromEmail || '',
+		status: 'sending',
+		phases: localizedSendPhases(plugin),
+		percentage: 4,
+		message: studioT(plugin, 'campaigns_queued'),
+		delivery: emptyDeliveryStats(form?.subscriberCount ?? 0),
+		plugin,
+		projectId: '',
+		listeners: new Set()
 	};
+	jobs.set(id, job);
+	void (async () => {
+		try {
+			const prepared = await prepareCampaign(plugin, draft, options);
+			const svc = getNewsletterService(plugin);
+			if (!svc) throw new Error(studioT(plugin, 'campaigns_preview_failed'));
+			const sent = await svc.send(prepared.projectId, prepared.campaignId);
+			if (!sent.success) throw new Error(sent.error || studioT(plugin, 'campaigns_status_failed'));
+			jobs.delete(id);
+			job.id = prepared.campaignId;
+			job.projectId = prepared.projectId;
+			job.delivery = emptyDeliveryStats(sent.data?.totalRecipients ?? job.delivery.total);
+			jobs.set(job.id, job);
+			notify(job);
+			void pollJob(job);
+		} catch (error) {
+			job.status = 'failed';
+			job.percentage = 100;
+			job.message = error instanceof Error ? error.message : studioT(plugin, 'campaigns_status_failed');
+			job.phases = completedPhases(plugin, true);
+			notify(job);
+		}
+	})();
+	return snapshotJob(job);
 }
 
 export function getCampaignJob(plugin: FridayPlugin, id: string): CampaignJobDetail | null {
 	const job = jobs.get(id);
 	if (job) return snapshotJob(job);
-	const history = historyCampaigns.find((row) => row.id === id);
-	return history ? rowToJobDetail(plugin, history) : null;
+	void plugin;
+	return null;
 }
 
 export function subscribeCampaignJob(
 	id: string,
 	listener: (job: CampaignJobDetail) => void
 ): () => void {
-	const job = jobs.get(id);
-	if (!job) return () => {};
-	job.listeners.add(listener);
-	listener(snapshotJob(job));
+	const pending = [...jobs.values()].find((job) => job.id === id) ?? jobs.get(id);
+	if (!pending) return () => {};
+	pending.listeners.add(listener);
+	listener(snapshotJob(pending));
 	return () => {
-		job.listeners.delete(listener);
+		pending.listeners.delete(listener);
 	};
 }
 
-/** Domain helpers reused by AddSendingAddressDialog (email purpose). */
-export async function verifySenderCredential(choice: AddDomainChoice): Promise<void> {
-	await fakeVerifyCredential(choice);
+export async function verifySenderCredential(choice: AddDomainChoice, plugin?: FridayPlugin): Promise<void> {
+	if (!plugin) throw new Error('plugin required');
+	await verifyDomainCredential(plugin, choice);
 }
 
 export async function registerSenderDomain(
 	hostname: string,
-	choice: AddDomainChoice
+	choice: AddDomainChoice,
+	plugin?: FridayPlugin
 ): Promise<{ ownership: DomainDnsRecord[]; autoPhases?: DomainAutoPhase[] }> {
-	if (choice.method === 'automatic') {
-		return { ownership: fakeOwnershipRecords(hostname) };
-	}
-	const records = await fakeRegisterDomain(hostname, choice);
+	if (!plugin) throw new Error('plugin required');
+	const records = await registerStudioDomain(plugin, hostname, { ...choice, purpose: 'email' });
+	lastEmailDomainId = '';
+	const svc = getNewsletterService(plugin);
+	const listed = svc ? await svc.listDomains() : null;
+	const match = listed?.success ? listed.data?.find((row) => row.domain === hostname.trim().toLowerCase()) : undefined;
+	if (match) lastEmailDomainId = match.id;
 	return { ownership: records.ownership };
 }
 
-export async function verifySenderOwnership(): Promise<void> {
-	await fakeVerifyOwnership();
+export async function verifySenderOwnership(plugin?: FridayPlugin): Promise<void> {
+	if (!plugin) throw new Error('plugin required');
+	await verifyStudioOwnership(plugin);
 }
 
 export async function runSenderAutomaticSetup(
@@ -502,16 +526,77 @@ export async function runSenderAutomaticSetup(
 			percentage: number;
 			message: string;
 		}) => void;
-	}
+	},
+	choice?: AddDomainChoice
 ): Promise<void> {
-	await runFakeAutomaticSetup(plugin, 'email', hostname, handlers);
+	await runStudioAutomaticSetup(
+		plugin,
+		'email',
+		hostname,
+		choice ?? {
+			purpose: 'email',
+			method: 'automatic',
+			provider: 'cloudflare',
+			credential: { label: '', values: {} },
+			credentialVerified: true
+		},
+		handlers
+	);
 }
 
-export function addStudioSender(sender: CampaignSenderOption): CampaignSenderOption {
-	senders = [sender, ...senders];
-	return sender;
+export async function addStudioSender(
+	sender: CampaignSenderOption,
+	plugin?: FridayPlugin
+): Promise<CampaignSenderOption> {
+	if (!plugin) return sender;
+	const svc = getNewsletterService(plugin);
+	if (!svc) return sender;
+	const localPart = sender.fromEmail.split('@')[0] || 'newsletter';
+	const domainId =
+		lastEmailDomainId ||
+		(await svc.listDomains()).data?.find((row) => row.domain === sender.domainHost)?.id ||
+		'';
+	if (!domainId) return sender;
+	const created = await svc.createSender({
+		domainId,
+		fromLocalPart: localPart,
+		fromName: sender.fromName || studioT(plugin, 'sender_display_default'),
+		replyTo: sender.replyTo || null
+	});
+	if (!created.success || !created.data) return sender;
+	return {
+		id: created.data.id,
+		fromEmail: created.data.fromEmail,
+		fromName: created.data.fromName,
+		replyTo: created.data.replyTo || '',
+		domainHost: sender.domainHost
+	};
 }
 
-export function listStudioSenders(): CampaignSenderOption[] {
-	return [...senders];
+export async function listStudioEmailDomains(
+	plugin?: FridayPlugin
+): Promise<CampaignEmailDomainOption[]> {
+	if (!plugin) return [];
+	const svc = getNewsletterService(plugin);
+	if (!svc) return [];
+	const domains = await svc.listDomains();
+	if (!domains.success || !domains.data) return [];
+	return domains.data
+		.filter((row) => row.verificationStatus === 'verified' || Boolean(row.verifiedAt))
+		.map((row) => ({ id: row.id, domain: row.domain }));
+}
+
+export async function listStudioSenders(plugin?: FridayPlugin): Promise<CampaignSenderOption[]> {
+	if (!plugin) return [];
+	const svc = getNewsletterService(plugin);
+	if (!svc) return [];
+	const [senders, domains] = await Promise.all([svc.listSenders(), svc.listDomains()]);
+	if (!senders.success || !senders.data) return [];
+	return senders.data.map((row) => ({
+		id: row.id,
+		fromEmail: row.fromEmail,
+		fromName: row.fromName,
+		replyTo: row.replyTo || '',
+		domainHost: domains.data?.find((d) => d.id === row.domainId)?.domain || ''
+	}));
 }

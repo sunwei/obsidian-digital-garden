@@ -12,11 +12,11 @@
 		type DomainPurpose
 	} from '@mdfriday/ui/domains-shared';
 	import {
-		fakeIssueCertificate,
-		fakeRegisterDomain,
-		fakeVerifyCredential,
-		fakeVerifyOwnership,
-		runFakeAutomaticSetup
+		issueStudioCertificate,
+		registerStudioDomain,
+		runStudioAutomaticSetup,
+		verifyDomainCredential,
+		verifyStudioOwnership
 	} from '../adapters/add-domain';
 
 	import type FridayPlugin from '../../../main';
@@ -28,17 +28,21 @@
 		i18nTick?: number;
 		/** Lock purpose when reused (e.g. newsletter email-domain flow). */
 		lockedPurpose?: DomainPurpose | null;
+		backLabel?: string;
 		onBack: () => void;
 		onComplete?: (result: AddDomainResult) => void;
 	}
 
-	let { plugin, i18nTick = 0, lockedPurpose = null, onBack, onComplete }: Props = $props();
+	let { plugin, i18nTick = 0, lockedPurpose = null, backLabel, onBack, onComplete }: Props = $props();
 	const t = $derived.by(() => {
 		void i18nTick;
 		return (key: string, params?: Record<string, string | number>) =>
 			plugin ? studioT(plugin, key, params) : key;
 	});
-	const domainCopy = $derived(addDomainFlowCopy(t));
+	const domainCopy = $derived({
+		...addDomainFlowCopy(t),
+		...(backLabel ? { back: backLabel } : {})
+	});
 
 	let stage = $state<AddDomainStage>('choose');
 	let hostname = $state('');
@@ -63,10 +67,11 @@
 	}
 
 	async function onVerifyCredential(next: AddDomainChoice) {
+		if (!plugin) throw new Error(t('add_domain_verify_failed'));
 		verifyingCredential = true;
 		error = '';
 		try {
-			await fakeVerifyCredential(next);
+			await verifyDomainCredential(plugin, next);
 			choice = { ...next, credentialVerified: true };
 		} catch (err) {
 			error = err instanceof Error ? err.message : t('add_domain_verify_failed');
@@ -77,6 +82,7 @@
 	}
 
 	async function onRegisterDomain(host: string, next: AddDomainChoice) {
+		if (!plugin) return;
 		busy = true;
 		error = '';
 		choice = next;
@@ -84,7 +90,7 @@
 		try {
 			if (next.method === 'automatic') {
 				autoPhases = automaticPhasesFor(next.purpose);
-				await runFakeAutomaticSetup(plugin!, next.purpose, host, {
+				await runStudioAutomaticSetup(plugin, next.purpose, host, next, {
 					onProgress: (state) => {
 						autoPhases = state.phases;
 						autoPercentage = state.percentage;
@@ -93,7 +99,7 @@
 				});
 				return;
 			}
-			const records = await fakeRegisterDomain(host, next);
+			const records = await registerStudioDomain(plugin, host, next);
 			ownershipRecords = records.ownership;
 			sslRecords = records.ssl;
 		} catch (err) {
@@ -104,10 +110,11 @@
 	}
 
 	async function onVerifyOwnership() {
+		if (!plugin) return;
 		busy = true;
 		error = '';
 		try {
-			await fakeVerifyOwnership();
+			await verifyStudioOwnership(plugin);
 		} catch (err) {
 			error = err instanceof Error ? err.message : t('add_domain_ownership_failed');
 		} finally {
@@ -116,10 +123,11 @@
 	}
 
 	async function onIssueCertificate() {
+		if (!plugin) return;
 		busy = true;
 		error = '';
 		try {
-			await fakeIssueCertificate();
+			await issueStudioCertificate(plugin);
 		} catch (err) {
 			error = err instanceof Error ? err.message : t('add_domain_cert_failed');
 		} finally {

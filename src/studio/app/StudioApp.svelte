@@ -342,6 +342,7 @@
 					}}
 					onOpen={openApp}
 					onNewVersion={(id) => stub('new-version', id)}
+					onCreated={() => void refreshApps()}
 				/>
 			{:else if nav === 'domains' && domainsView === 'add'}
 				<AddDomainPage

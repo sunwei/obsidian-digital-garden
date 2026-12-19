@@ -16,6 +16,7 @@
 	import ManageResourcesPage from './ManageResourcesPage.svelte';
 	import ManageAccessPage from './ManageAccessPage.svelte';
 	import ManageStorePage from './ManageStorePage.svelte';
+	import InsightsPage from './InsightsPage.svelte';
 	import type { ManageHubCardId } from '@mdfriday/ui/manage-hub';
 	import type { StudioAppItem } from '../adapters/projects';
 	import { studioT } from '../i18n';
@@ -70,6 +71,7 @@
 
 	let activitiesCollapsed = $state(false);
 	let manageOpen = $state(false);
+	let insightsOpen = $state(false);
 	let managePage = $state<'hub' | 'branding' | 'theme' | 'forms' | 'resources' | 'access' | 'store'>(
 		'hub'
 	);
@@ -149,6 +151,7 @@
 		liveUrl = '';
 		displayHost = name;
 		manageOpen = false;
+		insightsOpen = false;
 		managePage = 'hub';
 		void (async () => {
 			const ctx = await loadStudioProjectContext(plugin, name);
@@ -243,14 +246,20 @@
 		{#snippet end()}
 			<AgentChromeTabs
 				{manageOpen}
+				analyticsOpen={insightsOpen}
 				manageLabel={t('manage')}
-				analyticsLabel={t('analytics')}
+				analyticsLabel={t('insights_title')}
 				onManage={() => {
 					manageOpen = !manageOpen;
+					insightsOpen = false;
 					managePage = 'hub';
 					console.log('[studio]', manageOpen ? 'manage-open' : 'manage-close', app.id);
 				}}
-				onAnalytics={() => console.log('[studio]', 'analytics', app.id)}
+				onAnalytics={() => {
+					insightsOpen = !insightsOpen;
+					manageOpen = false;
+					managePage = 'hub';
+				}}
 			/>
 			<PublishActionButton
 				disabled={Boolean(running)}
@@ -368,6 +377,15 @@
 						managePage = 'hub';
 					}}
 					onBackToHub={() => (managePage = 'hub')}
+				/>
+			{:else if insightsOpen}
+				<InsightsPage
+					{plugin}
+					{i18nTick}
+					{app}
+					onClose={() => {
+						insightsOpen = false;
+					}}
 				/>
 			{:else if manageOpen}
 				<ManageHubPage

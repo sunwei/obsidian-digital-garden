@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { AppCard } from '@mdfriday/ui/app-card';
 	import { ProjectEmpty } from '@mdfriday/ui/project-empty';
+	import { Button } from '@mdfriday/ui/button';
+	import { Input } from '@mdfriday/ui/input';
 	import type FridayPlugin from '../../../main';
 	import type { StudioAppItem } from '../adapters/projects';
 	import { studioT } from '../i18n';
@@ -13,6 +15,7 @@
 		onFavorite: (id: string) => void;
 		onOpen: (id: string) => void;
 		onNewVersion?: (id: string) => void;
+		onCreated?: (name: string) => void;
 	}
 
 	let {
@@ -22,8 +25,37 @@
 		loading = false,
 		onFavorite,
 		onOpen,
-		onNewVersion
+		onNewVersion,
+		onCreated
 	}: Props = $props();
+
+	let creating = $state(false);
+	let createName = $state('');
+	let createError = $state('');
+	let createBusy = $state(false);
+
+	async function createProject() {
+		createError = '';
+		createBusy = true;
+		try {
+			const result = await plugin.createStudioProject(createName);
+			if (result.ok === false) {
+				createError =
+					result.error === 'need_name'
+						? t('apps_create_need_name')
+						: result.error === 'name_taken'
+							? t('apps_create_name_taken')
+							: t('apps_create_failed');
+				return;
+			}
+			createName = '';
+			creating = false;
+			onCreated?.(result.name);
+			onOpen(result.name);
+		} finally {
+			createBusy = false;
+		}
+	}
 
 	const t = $derived.by(() => {
 		void i18nTick;
@@ -37,7 +69,34 @@
 			<h1 id="apps-heading" class="apps__title">{t('apps_title')}</h1>
 			<p class="apps__desc">{t('apps_desc')}</p>
 		</div>
+		<Button size="lg" class="rounded-full px-4 font-semibold" onclick={() => (creating = true)}>
+			{t('apps_create')}
+		</Button>
 	</header>
+
+	{#if creating}
+		<form
+			class="apps__create"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void createProject();
+			}}
+		>
+			<Input
+				value={createName}
+				placeholder={t('apps_create_ph')}
+				aria-label={t('apps_create')}
+				oninput={(event) => {
+					createName = (event.currentTarget as HTMLInputElement).value;
+				}}
+			/>
+			<Button type="submit" disabled={createBusy || !createName.trim()}>{t('apps_create_submit')}</Button>
+			<Button type="button" variant="ghost" onclick={() => (creating = false)}>{t('apps_create_cancel')}</Button>
+			{#if createError}
+				<p class="apps__status">{createError}</p>
+			{/if}
+		</form>
+	{/if}
 
 	{#if loading}
 		<p class="apps__status">{t('apps_loading')}</p>
@@ -111,6 +170,14 @@
 		margin: 0;
 		color: var(--mdf-muted-foreground);
 		font-size: 0.9375rem;
+	}
+
+	.apps__create {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.65rem;
+		margin: 0 0 1.25rem;
 	}
 
 	.apps__grid {

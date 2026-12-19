@@ -62,7 +62,7 @@
 
 	$effect(() => {
 		let cancelled = false;
-		void loadCreateProductOptions()
+		void loadCreateProductOptions(plugin)
 			.then((options) => {
 				if (cancelled) return;
 				resources = options.resources;

@@ -35,7 +35,7 @@ test('guest gating: UI merge forces enabled=false; publish never PATCHes for gue
 
 test('UI merge: untouched site writes nothing; keeps project/endpoint/sync memory; trims', () => {
 	assert.equal(mergeSubscribeUi(undefined, { enabled: false, title: '', description: '' }, { guest: false }), null);
-	const prev = { enabled: false, title: '', description: '', project: P, endpoint: EP, v: 1, synced: false, syncedproject: P };
+	const prev = { enabled: false, title: '', description: '', project: P, endpoint: EP, v: 1, synced: false, syncedproject: P, form: 'frm_keep' };
 	const m = mergeSubscribeUi(prev, { enabled: true, title: '  News  ', description: '' }, { guest: false });
 	assert.deepEqual(m, { ...prev, enabled: true, title: 'News', description: '' });
 });

@@ -162,6 +162,11 @@ interface FridaySettings {
 	 */
 	dnsCredentialIndex: DnsCredentialIndexEntry[];
 	dnsCredentialSecrets: Record<string, string>;
+	/** Payment API key stays on this device and is never sent to MDFriday. */
+	paymentApiKey: string | null;
+	paymentMode: 'test' | 'live' | null;
+	paymentWebhookSecret: string | null;
+	paymentConnectionId: string | null;
 	/** Migrated to mdfKey — still read for one-shot data.json migration */
 	cloudflareGuestToken?: string | null;
 	/** Migrated away — JWT not stored in plugin */
@@ -207,6 +212,10 @@ const DEFAULT_SETTINGS: FridaySettings = {
 	pathConfigs: {},
 	dnsCredentialIndex: [],
 	dnsCredentialSecrets: {},
+	paymentApiKey: null,
+	paymentMode: null,
+	paymentWebhookSecret: null,
+	paymentConnectionId: null,
 	cloudflareEnv: DEFAULT_CLOUDFLARE_ENV,
 	cloudflareResolvedEnv: null,
 	cloudflareApiBaseUrl: '',
@@ -1255,6 +1264,23 @@ export default class FridayPlugin extends Plugin {
 	/**
 	 * Create new Foundry project (simplified - only creates project)
 	 */
+	async createStudioProject(rawName: string): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+		const name = rawName.trim().replace(/[\\/]/g, '-');
+		if (!name) return { ok: false, error: 'need_name' };
+		const existing = this.app.vault.getAbstractFileByPath(name);
+		let folder: TFolder | null = existing instanceof TFolder ? existing : null;
+		if (existing && !folder) return { ok: false, error: 'name_taken' };
+		if (!folder) {
+			try {
+				folder = await this.app.vault.createFolder(name);
+			} catch {
+				return { ok: false, error: 'failed' };
+			}
+		}
+		const created = await this.createFoundryProject(name, folder, null);
+		return created ? { ok: true, name } : { ok: false, error: 'failed' };
+	}
+
 	private async createFoundryProject(projectName: string, folder: TFolder | null, file: TFile | null): Promise<boolean> {
 		try {
 			// Collect initial configuration with project context (now async)

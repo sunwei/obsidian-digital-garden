@@ -155,6 +155,7 @@ export async function buildNewsletterIssue(
 		subject: string;
 		previewText?: string;
 		senderId?: string | null;
+		fromLocalPart?: string | null;
 	},
 ): Promise<BuiltNewsletterResult> {
 	const catalog = await themeApiService.getAllThemes(plugin);
@@ -247,6 +248,7 @@ export async function buildNewsletterIssue(
 			subject: opts.subject,
 			...(opts.previewText !== undefined ? { previewText: opts.previewText } : {}),
 			senderId: opts.senderId ?? null,
+			fromLocalPart: opts.fromLocalPart ?? null,
 			fetchRemoteCss: async (url: string): Promise<string | null> => {
 				const res = await requestUrl({ url, method: 'GET', throw: false });
 				return res.status >= 200 && res.status < 300 ? res.text : null;

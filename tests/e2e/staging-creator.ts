@@ -88,36 +88,45 @@ function wranglerEnv(accountId: string): NodeJS.ProcessEnv {
 	return env;
 }
 
-function d1Execute(accountId: string, sql: string): void {
+function d1Execute(accountId: string, sql: string, json = false): string {
 	const cfg = path.join(CF_ROOT, 'workers/api/wrangler.toml');
-	const r = spawnSync(
-		'npx',
-		[
-			'wrangler',
-			'd1',
-			'execute',
-			'mdfriday-staging',
-			'--remote',
-			'--env',
-			'staging',
-			'-c',
-			cfg,
-			'--command',
-			sql,
-		],
-		{
-			cwd: CF_ROOT,
-			encoding: 'utf8',
-			env: wranglerEnv(accountId),
-			maxBuffer: 10 * 1024 * 1024,
-		},
-	);
+	const args = [
+		'wrangler',
+		'd1',
+		'execute',
+		'mdfriday-staging',
+		'--remote',
+		'--env',
+		'staging',
+		'-c',
+		cfg,
+		'--command',
+		sql,
+	];
+	if (json) args.push('--json');
+	const r = spawnSync('npx', args, {
+		cwd: CF_ROOT,
+		encoding: 'utf8',
+		env: wranglerEnv(accountId),
+		maxBuffer: 10 * 1024 * 1024,
+	});
 	if (r.status !== 0) {
 		const out = `${r.stderr ?? ''}\n${r.stdout ?? ''}`.replace(/\u001b\[[0-9;]*m/g, '').trim();
 		throw new Error(
 			`wrangler d1 execute failed (exit ${r.status}). Need \`wrangler login\` on this Mac or CLOUDFLARE_API_TOKEN with D1 Edit. Detail: ${out.slice(0, 500)}`,
 		);
 	}
+	return r.stdout ?? '';
+}
+
+function d1FirstRow(accountId: string, sql: string): Record<string, unknown> | null {
+	const raw = d1Execute(accountId, sql, true);
+	const start = raw.indexOf('[');
+	if (start < 0) {
+		throw new Error(`wrangler d1 json output missing: ${raw.slice(0, 200)}`);
+	}
+	const parsed = JSON.parse(raw.slice(start)) as Array<{ results?: Array<Record<string, unknown>> }>;
+	return parsed[0]?.results?.[0] ?? null;
 }
 
 export function stagingCreatorPrereqs(): { ok: boolean; missing: string[] } {
@@ -139,6 +148,11 @@ export function stagingCreatorPrereqs(): { ok: boolean; missing: string[] } {
 export type StagingCreatorOpts = {
 	/** D1 + JWT plan. Use `personal` for commerce E2E (arch/commerce/12). Default `free`. */
 	plan?: 'free' | 'personal' | 'pro';
+	/**
+	 * Keep an existing D1 user row (projects, domains, storage stay).
+	 * Smoke-vault switching uses this so Personal / Pro accounts persist.
+	 */
+	reuse?: boolean;
 };
 
 /** Create a disposable staging creator (user JWT + MDF_ key). */
@@ -165,11 +179,21 @@ export async function createStagingCreator(
 	const email = `e2e-garden-${label}-${runId}@mdfriday.test`;
 	const t = Date.now();
 
-	d1Execute(
-		accountId,
-		`INSERT OR REPLACE INTO users (id, email, display_name, plan, storage_bytes, status, created_at, updated_at)
+	const existing = opts.reuse
+		? d1FirstRow(accountId, `SELECT id FROM users WHERE id = ${sqlStr(userId)}`)
+		: null;
+	if (existing?.id) {
+		d1Execute(
+			accountId,
+			`UPDATE users SET email = ${sqlStr(email)}, display_name = ${sqlStr(`Garden E2E ${label}`)}, plan = ${sqlStr(plan)}, status = 'active', updated_at = ${t} WHERE id = ${sqlStr(userId)}`,
+		);
+	} else {
+		d1Execute(
+			accountId,
+			`INSERT OR REPLACE INTO users (id, email, display_name, plan, storage_bytes, status, created_at, updated_at)
      VALUES (${sqlStr(userId)}, ${sqlStr(email)}, ${sqlStr(`Garden E2E ${label}`)}, ${sqlStr(plan)}, 0, 'active', ${t}, ${t})`,
-	);
+		);
+	}
 
 	const token = signJwt({ sub: userId, plan }, jwtSecret);
 

@@ -57,6 +57,30 @@ function parseStoreOfferSnap(raw: unknown): StoreOfferSnap | null {
 	};
 }
 
+function parseStoreProductSnap(raw: unknown): StoreOfferSnap | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const o = raw as Record<string, unknown>;
+	const id = String(o.id ?? '').trim();
+	if (!id || o.status !== 'active') return null;
+	const price = o.price && typeof o.price === 'object' ? (o.price as Record<string, unknown>) : {};
+	return {
+		id,
+		name: String(o.name ?? 'Product'),
+		summary: typeof o.summary === 'string' ? o.summary : '',
+		imageUrl: typeof o.imageUrl === 'string' && o.imageUrl.trim() ? o.imageUrl.trim() : null,
+		prices: [
+			{
+				id,
+				billing: String(price.billing ?? 'one_time'),
+				interval: null,
+				amountMinor: typeof price.amountMinor === 'number' ? price.amountMinor : 0,
+				currency: typeof price.currency === 'string' ? price.currency : 'USD',
+			},
+		],
+		entryPath: null,
+	};
+}
+
 export interface CatalogEntry {
 	slug: string;
 	family: string;
@@ -377,6 +401,27 @@ export class GardenPluginDriver {
 		if (!set.success) throw new Error(`setAll: ${set.error}`);
 	}
 
+	/** Enable the live subscribe flag after publish params are stamped. */
+	private async stampSubscribeParams(
+		projectName: string,
+		opts: { projectId: string; token: string; guest: boolean },
+	): Promise<void> {
+		if (opts.guest) return;
+		const patched = await fetch(
+			`${this.opts.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(opts.projectId)}`,
+			{
+				method: 'PATCH',
+				headers: {
+					authorization: `Bearer ${opts.token}`,
+					'content-type': 'application/json',
+					accept: 'application/json',
+				},
+				body: JSON.stringify({ subscribeEnabled: true }),
+			},
+		);
+		if (!patched.ok) throw new Error(`subscribeEnabled PATCH ${patched.status} for ${projectName}`);
+	}
+
 	/**
 	 * Mirror plugin syncCommerceOnPublish: stamp commerce.enable + services.mdfriday
 	 * + params.mdf.hosting + params.mdf.store (profile/offers) (no params.commerce).
@@ -449,20 +494,33 @@ export class GardenPluginDriver {
 
 				let offers: StoreOfferSnap[] = [];
 				try {
-					const offersRes = await fetch(
-						`${this.opts.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(opts.projectId)}/offers?status=active`,
+					const productsRes = await fetch(
+						`${this.opts.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(opts.projectId)}/products`,
 						{ headers: { authorization: `Bearer ${opts.token}`, accept: 'application/json' } },
 					);
-					if (offersRes.ok) {
-						const body = (await offersRes.json()) as Record<string, unknown>;
-						const raw = Array.isArray(body.offers)
-							? body.offers
-							: Array.isArray(body.items)
-								? body.items
-								: [];
+					if (productsRes.ok) {
+						const body = (await productsRes.json()) as Record<string, unknown>;
+						const raw = Array.isArray(body.products) ? body.products : [];
 						offers = raw
-							.map(parseStoreOfferSnap)
+							.map(parseStoreProductSnap)
 							.filter((o): o is StoreOfferSnap => !!o);
+					}
+					if (offers.length === 0) {
+						const offersRes = await fetch(
+							`${this.opts.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(opts.projectId)}/offers?status=active`,
+							{ headers: { authorization: `Bearer ${opts.token}`, accept: 'application/json' } },
+						);
+						if (offersRes.ok) {
+							const body = (await offersRes.json()) as Record<string, unknown>;
+							const raw = Array.isArray(body.offers)
+								? body.offers
+								: Array.isArray(body.items)
+									? body.items
+									: [];
+							offers = raw
+								.map(parseStoreOfferSnap)
+								.filter((o): o is StoreOfferSnap => !!o);
+						}
 					}
 				} catch {
 					/* empty catalog */
@@ -485,10 +543,29 @@ export class GardenPluginDriver {
 				});
 			}
 
+			if (!opts.guest) {
+				const prev =
+					current.subscribe && typeof current.subscribe === 'object'
+						? { ...(current.subscribe as Record<string, unknown>) }
+						: {};
+				current.subscribe = {
+					...prev,
+					enabled: true,
+					title: typeof prev.title === 'string' ? prev.title : 'Subscribe to updates',
+					description:
+						typeof prev.description === 'string' ? prev.description : 'Get new posts by email.',
+					project: opts.projectId,
+					endpoint: this.opts.apiBaseUrl.replace(/\/$/, ''),
+					v: 1,
+				};
+			}
+
 			const set = await this.projectConfig.set(this.workspaceDir, projectName, 'params', current);
 			if (!set.success) throw new Error(`set params: ${set.error}`);
-		} catch {
-			/* non-blocking, same as the plugin */
+		} catch (err) {
+			throw new Error(
+				`stamp commerce params failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
 		}
 	}
 
@@ -563,6 +640,11 @@ export class GardenPluginDriver {
 				token: auth.token,
 				guest: auth.guest,
 				hostingMode,
+			});
+			await this.stampSubscribeParams(site.name, {
+				projectId: binding.projectId,
+				token: auth.token,
+				guest: auth.guest,
 			});
 		}
 

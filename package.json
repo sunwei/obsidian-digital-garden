@@ -26,6 +26,7 @@
 		"build:smoke": "npm run build:staging && npm run sync:smoke-vault",
 		"open:smoke-vault": "node scripts/open-smoke-vault.mjs",
 		"open:smoke-vault:personal": "node --experimental-strip-types scripts/open-smoke-vault.mjs --personal",
+		"open:smoke-vault:pro": "node --experimental-strip-types scripts/open-smoke-vault.mjs --pro",
 		"open:smoke-vault:guest": "node --experimental-strip-types scripts/open-smoke-vault.mjs --guest",
 		"test:e2e": "node --experimental-strip-types --test --test-timeout=300000 tests/e2e/*.test.ts",
 		"test:e2e:staging": "npm run build:smoke && MDF_E2E_ENV=staging npm run test:e2e",

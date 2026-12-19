@@ -8,7 +8,7 @@
  * Journey:
  * 1. Bootstrap disposable Pro creator on staging + MDF key
  * 2. Enable email, register + verify `mail.fsky.top`, create sender via `ObsidianNewsletterService`
- * 3. Create a source site project and add 2 real SES simulator subscribers
+ * 3. Create a source site project, a subscribe form, and 2 consented SES simulator subscribers
  * 4. Fetch real `essay@1.0.0` theme from staging CDN (`cdn.fsky.top`), write a Markdown note with a
  *    real local PNG image + `{{subscriber.name}}` + external link, build with Foundry SSG +
  *    `transformBuiltNewsletterDir` (inlining real `base-email.css` + `essay.css`, rewriting images)
@@ -263,6 +263,9 @@ describe('E2E I10: Obsidian Garden Newsletter full staging journey', { skip: !RU
 					`DELETE FROM email_tenants WHERE user_id = ${u}`,
 					`DELETE FROM email_quota_ledger WHERE user_id = ${u}`,
 					`DELETE FROM site_subscribers WHERE owner_user_id = ${u}`,
+					`DELETE FROM subscriptions WHERE project_id IN (SELECT id FROM projects WHERE user_id = ${u})`,
+					`DELETE FROM persons WHERE account_id = ${u}`,
+					`DELETE FROM forms WHERE account_id = ${u}`,
 				]) {
 					try {
 						d1Run(creator.accountId, sql);
@@ -314,18 +317,46 @@ describe('E2E I10: Obsidian Garden Newsletter full staging journey', { skip: !RU
 		const projBody = (await projRes.json()) as { id: string };
 		sourceProjectId = projBody.id;
 
-		// Insert 2 active simulator subscribers into site_subscribers
-		const t = Date.now();
-		for (const [idx, email] of [
-			['a', SUB_A],
-			['b', SUB_B],
-		] as const) {
-			d1Run(
-				creator.accountId,
-				`INSERT OR REPLACE INTO site_subscribers
-				   (id, project_id, owner_user_id, email, email_norm, status, name, created_at, last_seen_at, submit_count, updated_at)
-				 VALUES (${sqlStr(`sub_e2e_${env.runId}_${idx}`)}, ${sqlStr(sourceProjectId)}, ${sqlStr(creator.userId)}, ${sqlStr(email)}, ${sqlStr(email)}, 'subscribed', ${sqlStr(idx === 'a' ? 'Alice' : 'Bob')}, ${t}, ${t}, 1, ${t})`,
-			);
+		const formRes = await fetch(`${creator.apiBase}/v1/projects/${sourceProjectId}/forms`, {
+			method: 'POST',
+			headers: {
+				authorization: `Bearer ${creator.token}`,
+				'content-type': 'application/json',
+			},
+			body: JSON.stringify({ title: `Newsletter form ${env.runId}` }),
+		});
+		const formText = await formRes.text();
+		assert.equal(formRes.status, 201, formText);
+		const formBody = JSON.parse(formText) as { id: string };
+
+		for (const email of [SUB_A, SUB_B]) {
+			const denied = await fetch(`${creator.apiBase}/v1/public/subscribe`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					project: sourceProjectId,
+					email,
+					form: formBody.id,
+					consent: '0',
+					t: 2500,
+					w: '1',
+				}),
+			});
+			assert.equal(denied.status, 400, 'unchecked consent must be rejected');
+
+			const sub = await fetch(`${creator.apiBase}/v1/public/subscribe`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					project: sourceProjectId,
+					email,
+					form: formBody.id,
+					consent: '1',
+					t: 2500,
+					w: '1',
+				}),
+			});
+			assert.equal(sub.status, 200, await sub.text());
 		}
 
 		const est = await newsletterSvc.estimateAudience([sourceProjectId]);

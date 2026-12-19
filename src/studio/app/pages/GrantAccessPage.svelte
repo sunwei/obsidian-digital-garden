@@ -38,7 +38,7 @@
 
 	$effect(() => {
 		let cancelled = false;
-		void loadGrantAccessOptions()
+		void loadGrantAccessOptions(plugin)
 			.then((options) => {
 				if (cancelled) return;
 				people = options.people;

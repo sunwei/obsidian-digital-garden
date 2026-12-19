@@ -376,10 +376,13 @@ describe(
 					senderName: `UI05 ${env.runId}`,
 				});
 				connection = await ensureCreemTestConnection(api, creator.token, creemKey);
-				offer = await createSyncedDocsOffer(api, creator.token, projectId, { name: offerName });
+				offer = await createSyncedDocsOffer(api, creator.token, projectId, {
+					name: offerName,
+					creemApiKey: creemKey,
+				});
 			}
 
-			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/commerce/connections', {
+			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/payment-connections', {
 				token: creator.token,
 			});
 			connection = listed.body.connections.find(
@@ -387,15 +390,14 @@ describe(
 			);
 			assert.ok(connection);
 
-			const offersRes = await api<{ offers?: OfferBody[] } | OfferBody[]>(
+			const productsRes = await api<{ products?: Array<{ id: string; name: string; status: string }> }>(
 				'GET',
-				`/v1/projects/${projectId}/offers`,
+				`/v1/projects/${projectId}/products`,
 				{ token: creator.token },
 			);
-			const offerList = Array.isArray(offersRes.body)
-				? offersRes.body
-				: offersRes.body.offers ?? [];
-			const created = offerList.find((o) => o.name === offerName && o.status !== 'archived');
+			const created = (productsRes.body.products ?? []).find(
+				(o) => o.name === offerName && o.status !== 'archived',
+			);
 			assert.ok(created);
 			offer = await syncOffer(api, creator.token, projectId, created!.id);
 			console.log(`  offer=${offer.id} on custom site`);

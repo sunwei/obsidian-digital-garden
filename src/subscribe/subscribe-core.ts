@@ -13,6 +13,8 @@ export interface SubscribeParams {
 	description: string;
 	project: string;
 	endpoint: string;
+	/** Published Studio form this site form submits into. */
+	form?: string;
 	v: 1;
 	/** Last subscribeEnabled value the server acknowledged for `syncedproject`. */
 	synced?: boolean;
@@ -67,6 +69,7 @@ export function readSubscribeParams(raw: unknown): SubscribeParams | null {
 		endpoint: str(r.endpoint),
 		v: 1,
 	};
+	if (typeof r.form === 'string' && r.form.trim()) out.form = r.form.trim();
 	if (typeof r.synced === 'boolean') out.synced = r.synced;
 	if (typeof r.syncedproject === 'string' && r.syncedproject) out.syncedproject = r.syncedproject;
 	return out;

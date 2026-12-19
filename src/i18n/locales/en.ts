@@ -1,5 +1,5 @@
 import type { TranslationNamespace } from "../types";
-import { studioEn } from "./studio-en";
+import { studioEn } from "./studio-en.ts";
 
 /**
  * English translations (default language)

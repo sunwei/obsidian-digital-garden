@@ -2,8 +2,8 @@
  * G4 — Multi-scope + Dashboard (staging):
  * Homepage public + two independent scopes (docs, members) →
  * publish as staging creator → home readable / both details locked →
- * Dashboard UI issues a key granted to BOTH scopes → unlocks both →
- * a single-scope key must not unlock the other page →
+ * Access API issues a key granted to BOTH resources → unlocks both →
+ * a single-resource key must not unlock the other page →
  * revoke multi-grant key → both re-lock.
  *
  * Does not replace G2 (guest root-protect). Skips when E2E_SKIP=1 or
@@ -33,13 +33,6 @@ import {
 	type StagingCreator,
 } from './staging-creator.ts';
 import {
-	closeDashboard,
-	issueAccessKeyViaDashboardUi,
-	openDashboardAccess,
-	revokeAccessKeyViaDashboardUi,
-	type DashboardSession,
-} from './ui/dashboard-harness.ts';
-import {
 	probePublishedPage,
 	tryUnlockPublishedPageInBrowser,
 } from './ui/visitor-unlock.ts';
@@ -58,7 +51,7 @@ const skipReason =
 			: '';
 
 describe(
-	'E2E Garden: multi-scope (docs+members) + Dashboard grants (G4)',
+	'E2E Garden: multi-resource (docs+members) + Access grants (G4)',
 	{ skip, timeout: 480_000 },
 	() => {
 		if (skip) {
@@ -85,7 +78,7 @@ describe(
 		let membersUrl = '';
 		let multiKey = '';
 		let docsOnlyKey = '';
-		let dash: DashboardSession | undefined;
+		let multiKeyId = '';
 		const labelMulti = `G4m-${env.runId.slice(-6)}`;
 		const labelDocs = `G4d-${env.runId.slice(-6)}`;
 
@@ -102,7 +95,6 @@ describe(
 		});
 
 		after(async () => {
-			await closeDashboard(dash);
 			const keep = process.env.E2E_KEEP_DATA === '1';
 			if (keep && published) {
 				console.log(`  E2E_KEEP_DATA=1 keeping project=${projectId} url=${published.baseURL}`);
@@ -204,28 +196,36 @@ ${membersCanary}
 			}
 		});
 
-		it('3. Dashboard: multi-scope key unlocks both; docs-only key fails on members', async () => {
+		it('3. Access API: multi-resource key unlocks both; docs-only key fails on members', async () => {
 			assert.ok(projectId && docsUrl && membersUrl);
-			dash = await openDashboardAccess({
-				siteBaseUrl: creator.siteBaseUrl,
-				userJwt: creator.token,
-				userId: creator.userId,
-				email: creator.email,
-				projectId,
-				headless: false,
-			});
+			const issue = async (label: string, grants: string[]) => {
+				const res = await fetch(
+					`${env.apiBase.replace(/\/$/, '')}/v1/projects/${projectId}/access-keys`,
+					{
+						method: 'POST',
+						headers: {
+							authorization: `Bearer ${creator.token}`,
+							'content-type': 'application/json',
+							accept: 'application/json',
+						},
+						body: JSON.stringify({
+							label,
+							grants: grants.map((scope) => ({ scope })),
+						}),
+					},
+				);
+				const body = (await res.json()) as { id?: string; secret?: string };
+				assert.equal(res.status, 201, JSON.stringify(body).slice(0, 200));
+				assert.ok(body.id && body.secret);
+				return { id: body.id, secret: body.secret.replace(/-/g, '') };
+			};
 
-			const multi = await issueAccessKeyViaDashboardUi(dash, {
-				label: labelMulti,
-				scopeSlugs: [...scopes],
-			});
+			const multi = await issue(labelMulti, [...scopes]);
 			multiKey = multi.secret;
+			multiKeyId = multi.id;
 			assert.equal(multiKey.length, 17);
 
-			const docsOnly = await issueAccessKeyViaDashboardUi(dash, {
-				label: labelDocs,
-				scopeSlugs: ['docs'],
-			});
+			const docsOnly = await issue(labelDocs, ['docs']);
 			docsOnlyKey = docsOnly.secret;
 			assert.equal(docsOnlyKey.length, 17);
 			assert.notEqual(docsOnlyKey, multiKey);
@@ -295,9 +295,19 @@ ${membersCanary}
 			assert.equal(home.hasCanary, true, 'homepage still public after issuing keys');
 		});
 
-		it('4. Dashboard: revoke multi-grant key; both details lock again', async () => {
-			assert.ok(dash && multiKey && docsUrl && membersUrl);
-			await revokeAccessKeyViaDashboardUi(dash, { label: labelMulti });
+		it('4. Access API: revoke multi-grant key; both details lock again', async () => {
+			assert.ok(multiKey && multiKeyId && docsUrl && membersUrl);
+			const revoked = await fetch(
+				`${env.apiBase.replace(/\/$/, '')}/v1/projects/${projectId}/access-keys/${multiKeyId}/revoke`,
+				{
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${creator.token}`,
+						accept: 'application/json',
+					},
+				},
+			);
+			assert.equal(revoked.ok, true, `revoke ${revoked.status}`);
 
 			for (const [url, canary, teaser] of [
 				[docsUrl, docsCanary, docsTeaser],

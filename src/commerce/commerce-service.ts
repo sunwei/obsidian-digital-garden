@@ -133,7 +133,7 @@ export async function listPaymentConnections(
 	const auth = await userToken(plugin);
 	if (!auth || auth.kind === 'guest') return null;
 	try {
-		const r = await apiJson(plugin, auth.token, 'GET', '/v1/commerce/connections');
+		const r = await apiJson(plugin, auth.token, 'GET', '/v1/payment-connections');
 		if (r.status !== 200 || !r.json) return null;
 		const raw = Array.isArray(r.json.connections) ? r.json.connections : [];
 		const connections: PaymentConnectionSummary[] = [];
@@ -154,7 +154,8 @@ export async function listPaymentConnections(
 				mode,
 				status: String(c.status ?? ''),
 				credentialHint: typeof c.credentialHint === 'string' ? c.credentialHint : null,
-				webhookVerified: typeof webhook.verifiedAt === 'number',
+				webhookVerified:
+					typeof webhook.verifiedAt === 'number' || typeof c.webhookVerifiedAt === 'number',
 			});
 		}
 		return connections;
@@ -318,13 +319,20 @@ export async function connectCreem(
 ): Promise<ConnectCreemResult> {
 	const auth = await userToken(plugin);
 	if (!auth || auth.kind === 'guest') return { ok: false, message: 'login required' };
-	const r = await apiJson(plugin, auth.token, 'POST', '/v1/commerce/connections', {
+	plugin.settings.paymentApiKey = input.apiKey;
+	plugin.settings.paymentMode = input.mode;
+	plugin.settings.paymentWebhookSecret = input.webhookSecret || null;
+	await plugin.saveSettings();
+	const r = await apiJson(plugin, auth.token, 'POST', '/v1/payment-connections', {
 		provider: 'creem',
 		mode: input.mode,
-		apiKey: input.apiKey,
 		webhookSecret: input.webhookSecret || null,
 	});
-	if (r.status === 200 || r.status === 201) return { ok: true };
+	if (r.status === 200 || r.status === 201) {
+		plugin.settings.paymentConnectionId = String(r.json?.id ?? '');
+		await plugin.saveSettings();
+		return { ok: true };
+	}
 	const err = (r.json?.error ?? null) as
 		| { details?: Record<string, unknown>; reason?: string }
 		| null;
@@ -487,6 +495,38 @@ export async function fetchStoreOfferSnapshot(
 ): Promise<StoreOfferSnap[]> {
 	const auth = await userToken(plugin);
 	if (!auth || auth.kind === 'guest') return [];
+	const products = await apiJson(
+		plugin,
+		auth.token,
+		'GET',
+		`/v1/projects/${encodeURIComponent(projectId)}/products`,
+	);
+	if (products.status === 200 && products.json && Array.isArray(products.json.products)) {
+		return products.json.products
+			.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
+			.filter((row) => row.status === 'active')
+			.map((row) => {
+				const price = (row.price ?? {}) as Record<string, unknown>;
+				const productId = String(row.id ?? '');
+				return {
+					id: productId,
+					name: String(row.name ?? 'Product'),
+					summary: typeof row.summary === 'string' ? row.summary : '',
+					imageUrl: typeof row.imageUrl === 'string' ? row.imageUrl : null,
+					prices: [
+						{
+							id: productId,
+							billing: String(price.billing ?? 'one_time'),
+							interval: null,
+							amountMinor: typeof price.amountMinor === 'number' ? price.amountMinor : 0,
+							currency: typeof price.currency === 'string' ? price.currency : 'USD',
+						},
+					],
+					entryPath: null,
+				} satisfies StoreOfferSnap;
+			})
+			.filter((row) => row.id && row.prices[0].id);
+	}
 	const r = await apiJson(
 		plugin,
 		auth.token,

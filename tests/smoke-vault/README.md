@@ -38,10 +38,11 @@ After every code change: re-run `build:smoke`, then in Obsidian **Reload app**.
 ```bash
 npm run open:smoke-vault              # open as-is (current data.json)
 npm run open:smoke-vault:personal     # mint staging Personal → seed data.json → open
+npm run open:smoke-vault:pro          # mint staging Pro → seed data.json → open
 npm run open:smoke-vault:guest        # clear Key → Guest path → open
 ```
 
-`:personal` needs sibling `cloudflare/.staging.vars` + wrangler (same as commerce e2e).  
+`:personal` / `:pro` need sibling `cloudflare/.staging.vars` + wrangler (same as commerce e2e). Switch between the two accounts with those commands.  
 If Obsidian already has this vault open, **reload the plugin** so it re-reads `data.json`.
 
 ## Smoke steps
@@ -49,7 +50,7 @@ If Obsidian already has this vault open, **reload the plugin** so it re-reads `d
 1. In the file explorer, right-click the **`Garden`** folder.
 2. Choose **Open in MDFriday Digital Garden** or **Publish with MDFriday Digital Garden**.
 3. Ribbon icon should be a **two-pip die** (`dice-2`); sidebar hover **Garden service**.
-4. Guest open: first publish may silently mint a Guest key. Personal open: Sales / Store / domains unlocked.
+4. Guest open: first publish may silently mint a Guest key. Personal / Pro open: Sales / Store / domains unlocked. Switch accounts with `:personal` and `:pro`.
 5. Expect:
    - Public URL host: **`share.fsky.top`**
    - Path like `/s/{id}/`

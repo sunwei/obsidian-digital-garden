@@ -3,9 +3,33 @@
   "name": "Garden",
   "type": "site",
   "createdAt": 1796027060144,
-  "updatedAt": 1797386791163,
+  "updatedAt": 1797674418629,
   "workspaceId": "workspace-1794010692366-bfb665aeb",
   "buildHistory": [
+    {
+      "timestamp": 1797674417148,
+      "type": "build",
+      "success": true,
+      "duration": 656
+    },
+    {
+      "timestamp": 1797672294501,
+      "type": "build",
+      "success": true,
+      "duration": 745
+    },
+    {
+      "timestamp": 1797670480303,
+      "type": "build",
+      "success": true,
+      "duration": 762
+    },
+    {
+      "timestamp": 1797669526225,
+      "type": "build",
+      "success": true,
+      "duration": 403
+    },
     {
       "timestamp": 1796902359351,
       "type": "build",
@@ -86,11 +110,19 @@
       "weight": 0
     }
   ],
+  "baseURLStructure": {
+    "baseURL": "/s/74cFFV/",
+    "createdAt": 1797669526631,
+    "pathParts": [
+      "s",
+      "74cFFV"
+    ]
+  },
   "cloudflare": {
-    "cloudflareProjectId": "p_05062fcabcec173903fa21a6d4ee5580",
-    "hostingMode": "share",
-    "boundAt": 1796449265293,
-    "siteId": "jyaHqX",
-    "publicBaseUrl": "https://abc.bullscows.top/"
+    "cloudflareProjectId": "p_0ccc374ad583fff3e7fbb6d0971a4660",
+    "hostingMode": "custom",
+    "boundAt": 1797672284330,
+    "siteId": "GfTZb8",
+    "publicBaseUrl": "https://garden1.gohugo.net/"
   }
 }

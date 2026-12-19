@@ -1,9 +1,6 @@
 import type { CommerceApi } from './api.ts';
+import { creemTestRequest } from './creem.ts';
 import { sanitizeLog } from './sanitize.ts';
-
-function sleep(ms: number) {
-	return new Promise((r) => setTimeout(r, ms));
-}
 
 export type OfferPrice = {
 	id: string;
@@ -24,6 +21,7 @@ export type OfferBody = {
 };
 
 export type ScopeBody = {
+	id?: string;
 	slug: string;
 	name?: string;
 	pageCount?: number;
@@ -38,69 +36,222 @@ export type ConnectionBody = {
 	status: string;
 	merchantName?: string | null;
 	webhook?: { mode?: string; url?: string };
+	webhookUrl?: string;
 };
+
+type ProductBody = {
+	id: string;
+	name: string;
+	status: string;
+	price?: { id?: string; billing?: string; amountMinor?: number; currency?: string } | null;
+	sync?: { syncStatus?: string; checkoutUrl?: string | null; externalProductId?: string | null } | null;
+	resources?: Array<{ id: string; slug: string }>;
+};
+
+function asOffer(product: ProductBody): OfferBody {
+	const synced = product.sync?.syncStatus === 'synced' && Boolean(product.sync.checkoutUrl);
+	const sellable = product.status === 'active' && synced;
+	return {
+		id: product.id,
+		name: product.name,
+		status: product.status,
+		sellable,
+		issues: sellable ? [] : [{ reason: 'offer_not_ready' }],
+		prices: [
+			{
+				id: product.id,
+				billing: product.price?.billing ?? 'one_time',
+				listings: [{ syncStatus: synced ? 'synced' : 'pending', lastError: null }],
+			},
+		],
+	};
+}
+
+async function resourceIdBySlug(
+	api: CommerceApi,
+	token: string,
+	projectId: string,
+	slug: string,
+): Promise<string> {
+	const listed = await api<{ resources: Array<{ id: string; slug: string }> }>(
+		'GET',
+		`/v1/projects/${projectId}/resources`,
+		{ token },
+	);
+	const found = listed.body.resources.find((row) => row.slug === slug);
+	if (!found) throw new Error(`resource ${slug} missing`);
+	return found.id;
+}
 
 export async function syncOffer(
 	api: CommerceApi,
 	token: string,
 	projectId: string,
 	offerId: string,
-	attempts = 6,
 ): Promise<OfferBody> {
-	let last = '';
-	for (let i = 0; i < attempts; i++) {
-		const res = await api<OfferBody>('POST', `/v1/projects/${projectId}/offers/${offerId}/sync`, {
-			token,
-		});
-		last = res.text;
-		const pending = res.body.prices.some((p) =>
-			(p.listings ?? []).some(
-				(l) => l.syncStatus !== 'synced' && (l.lastError ?? '').includes('Too Many Requests'),
-			),
-		);
-		const allSynced = res.body.prices.every((p) =>
-			(p.listings ?? []).every((l) => l.syncStatus === 'synced'),
-		);
-		if (allSynced) return res.body;
-		if (!pending) {
-			if (!allSynced) throw new Error(`offer sync incomplete: ${sanitizeLog(last).slice(0, 500)}`);
-			return res.body;
-		}
-		await sleep(2000 * (i + 1));
-	}
-	throw new Error(`offer sync did not complete: ${sanitizeLog(last).slice(0, 500)}`);
+	return getOffer(api, token, projectId, offerId);
 }
 
 export async function putCommerceSettings(
-	api: CommerceApi,
-	token: string,
-	projectId: string,
-	opts: { contactEmail: string; senderName: string },
+	_api: CommerceApi,
+	_token: string,
+	_projectId: string,
+	_opts: { contactEmail: string; senderName: string },
 ): Promise<void> {
-	await api('PUT', `/v1/projects/${projectId}/commerce/settings`, {
-		token,
-		body: { contactEmail: opts.contactEmail, senderName: opts.senderName },
-	});
+	// MVP store settings stay on the published site; payment keys stay on this device.
 }
 
-/** POST /scopes — catalog create (idempotent). Mirrors plugin Access ▸ New scope. */
+/** POST /resources — Studio resource create (idempotent by slug). */
 export async function createProjectScope(
 	api: CommerceApi,
 	token: string,
 	projectId: string,
 	opts: { slug: string; name?: string },
 ): Promise<ScopeBody> {
-	const res = await api<ScopeBody>('POST', `/v1/projects/${projectId}/scopes`, {
+	const listed = await api<{ resources: Array<{ id: string; slug: string; title?: string; pageCount?: number }> }>(
+		'GET',
+		`/v1/projects/${projectId}/resources`,
+		{ token },
+	);
+	const existing = listed.body.resources.find((row) => row.slug === opts.slug);
+	if (existing) {
+		return {
+			id: existing.id,
+			slug: existing.slug,
+			name: existing.title ?? opts.name ?? opts.slug,
+			pageCount: existing.pageCount ?? 0,
+			reused: true,
+		};
+	}
+	const res = await api<{ id: string; slug: string; title?: string; pageCount?: number }>(
+		'POST',
+		`/v1/projects/${projectId}/resources`,
+		{
+			token,
+			body: {
+				slug: opts.slug,
+				title: opts.name ?? opts.slug,
+				covers: [{ kind: 'folder', path: opts.slug }],
+			},
+			ok: [200, 201],
+		},
+	);
+	return {
+		id: res.body.id,
+		slug: res.body.slug,
+		name: res.body.title ?? opts.name ?? opts.slug,
+		pageCount: res.body.pageCount ?? 0,
+	};
+}
+
+export async function ensureCreemTestConnection(
+	api: CommerceApi,
+	token: string,
+	creemApiKey: string,
+): Promise<ConnectionBody> {
+	const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/payment-connections', {
 		token,
-		body: { slug: opts.slug, name: opts.name ?? opts.slug },
+	});
+	let connection = listed.body.connections.find(
+		(c) => c.provider === 'creem' && c.mode === 'test' && c.status === 'active',
+	);
+	if (!connection) {
+		const created = await api<ConnectionBody & { webhookUrl?: string }>('POST', '/v1/payment-connections', {
+			token,
+			body: { provider: 'creem', mode: 'test' },
+			ok: [200, 201],
+		});
+		connection = created.body;
+	}
+	const webhookUrl =
+		connection.webhookUrl ||
+		connection.webhook?.url ||
+		'';
+	if (!webhookUrl) throw new Error('payment connection missing webhookUrl');
+
+	const listedHooks = await creemTestRequest<unknown>(creemApiKey, 'GET', '/v1/webhooks');
+	const hooks = Array.isArray(listedHooks)
+		? listedHooks
+		: listedHooks && typeof listedHooks === 'object'
+			? ((listedHooks as { data?: unknown; items?: unknown; webhooks?: unknown }).data ??
+				(listedHooks as { items?: unknown }).items ??
+				(listedHooks as { webhooks?: unknown }).webhooks)
+			: [];
+	const existingHook = (Array.isArray(hooks) ? hooks : []).find(
+		(item) => item && typeof item === 'object' && (item as { url?: string }).url === webhookUrl,
+	) as { id?: string } | undefined;
+
+	let endpointRef = existingHook?.id ?? '';
+	let secret = '';
+	if (endpointRef) {
+		const secretBody = await creemTestRequest<{ secret?: string }>(
+			creemApiKey,
+			'GET',
+			`/v1/webhooks/${encodeURIComponent(endpointRef)}/secret`,
+		);
+		secret = secretBody?.secret ?? '';
+	} else {
+		const createdHook = await creemTestRequest<{ id?: string; secret?: string }>(
+			creemApiKey,
+			'POST',
+			'/v1/webhooks',
+			{
+				url: webhookUrl,
+				name: 'MDFriday',
+				events: [
+					'checkout.completed',
+					'subscription.paid',
+					'subscription.canceled',
+					'refund.created',
+					'dispute.created',
+				],
+			},
+		);
+		endpointRef = createdHook?.id ?? '';
+		secret = createdHook?.secret ?? '';
+	}
+	if (!endpointRef || !secret) throw new Error('Creem webhook registration missing id/secret');
+	const saved = await api<ConnectionBody & { webhookUrl?: string }>('POST', '/v1/payment-connections', {
+		token,
+		body: {
+			provider: 'creem',
+			mode: 'test',
+			webhookSecret: secret,
+			webhookEndpointRef: endpointRef,
+		},
 		ok: [200, 201],
 	});
-	return res.body;
+	return { ...connection, ...saved.body, webhookUrl: saved.body.webhookUrl || webhookUrl };
+}
+
+async function createCreemProduct(
+	creemApiKey: string,
+	opts: { name: string; summary?: string; amountMinor: number },
+): Promise<{ id: string; checkoutUrl: string }> {
+	const created = await creemTestRequest<Record<string, unknown>>(creemApiKey, 'POST', '/v1/products', {
+		name: opts.name,
+		description: opts.summary ?? opts.name,
+		price: opts.amountMinor,
+		currency: 'USD',
+		billing_type: 'onetime',
+		tax_category: 'digital-goods-service',
+		tax_mode: 'inclusive',
+	});
+	const id = String(created.id ?? '');
+	const checkoutUrl =
+		(typeof created.product_url === 'string' && created.product_url) ||
+		(typeof (created.product as { product_url?: unknown } | undefined)?.product_url === 'string'
+			? String((created.product as { product_url: string }).product_url)
+			: '');
+	if (!id || !checkoutUrl) {
+		throw new Error(`Creem product create missing id/url: ${sanitizeLog(JSON.stringify(created)).slice(0, 300)}`);
+	}
+	return { id, checkoutUrl };
 }
 
 /**
- * Plugin Selling setup via the same APIs (contact → Creem → offer → sync).
- * Does not require a prior publish when scopes already exist in the catalog.
+ * Studio-equivalent product setup: local Creem key creates the product, backend only stores
+ * merchant/webhook facts and the hosted checkout URL.
  */
 export async function setupCommerceLikePlugin(
 	api: CommerceApi,
@@ -121,23 +272,37 @@ export async function setupCommerceLikePlugin(
 		senderName: opts.senderName,
 	});
 	const connection = await ensureCreemTestConnection(api, token, opts.creemApiKey);
-	const created = await api<OfferBody>('POST', `/v1/projects/${projectId}/offers`, {
+	const resourceId = await resourceIdBySlug(api, token, projectId, opts.scopeSlug);
+	const amountMinor = opts.amountMinor ?? 200;
+	const created = await api<ProductBody>('POST', `/v1/projects/${projectId}/products`, {
 		token,
 		body: {
 			name: opts.offerName,
 			summary: opts.offerSummary ?? opts.offerName,
-			grants: [{ scope: opts.scopeSlug }],
-			prices: [
-				{
-					billing: 'one_time',
-					amount: { amountMinor: opts.amountMinor ?? 200, currency: 'USD' },
-				},
-			],
+			resourceIds: [resourceId],
+			amountMinor,
+			currency: 'USD',
 		},
 		ok: [201],
 	});
-	const offer = await syncOffer(api, token, projectId, created.body.id);
-	return { connection, offer };
+	const creemProduct = await createCreemProduct(opts.creemApiKey, {
+		name: opts.offerName,
+		summary: opts.offerSummary,
+		amountMinor,
+	});
+	const synced = await api<ProductBody>(
+		'POST',
+		`/v1/projects/${projectId}/products/${created.body.id}/sync`,
+		{
+			token,
+			body: {
+				connectionId: connection.id,
+				externalProductId: creemProduct.id,
+				checkoutUrl: creemProduct.checkoutUrl,
+			},
+		},
+	);
+	return { connection, offer: asOffer(synced.body) };
 }
 
 export function offerHasIssue(offer: OfferBody, reason: string, scope?: string): boolean {
@@ -146,54 +311,22 @@ export function offerHasIssue(offer: OfferBody, reason: string, scope?: string):
 	);
 }
 
-export async function ensureCreemTestConnection(
-	api: CommerceApi,
-	token: string,
-	creemApiKey: string,
-): Promise<ConnectionBody> {
-	const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/commerce/connections', {
-		token,
-	});
-	let connection = listed.body.connections.find(
-		(c) => c.provider === 'creem' && c.mode === 'test' && c.status === 'active',
-	);
-	if (!connection) {
-		const connected = await api<{
-			connection: ConnectionBody;
-			webhook: { mode: string; url: string };
-		}>('POST', '/v1/commerce/connections', {
-			token,
-			body: { provider: 'creem', mode: 'test', apiKey: creemApiKey },
-			ok: [201],
-		});
-		connection = { ...connected.body.connection, webhook: connected.body.webhook };
-	}
-	return connection;
-}
-
 export async function createSyncedDocsOffer(
 	api: CommerceApi,
 	token: string,
 	projectId: string,
-	opts: { name: string; summary?: string; amountMinor?: number; scopeSlug?: string },
+	opts: { name: string; summary?: string; amountMinor?: number; scopeSlug?: string; creemApiKey: string },
 ): Promise<OfferBody> {
-	const scopeSlug = opts.scopeSlug ?? 'docs';
-	const created = await api<OfferBody>('POST', `/v1/projects/${projectId}/offers`, {
-		token,
-		body: {
-			name: opts.name,
-			summary: opts.summary ?? opts.name,
-			grants: [{ scope: scopeSlug }],
-			prices: [
-				{
-					billing: 'one_time',
-					amount: { amountMinor: opts.amountMinor ?? 200, currency: 'USD' },
-				},
-			],
-		},
-		ok: [201],
+	const setup = await setupCommerceLikePlugin(api, token, projectId, {
+		contactEmail: 'store@mdfriday.test',
+		senderName: 'MDFriday',
+		creemApiKey: opts.creemApiKey,
+		offerName: opts.name,
+		offerSummary: opts.summary,
+		scopeSlug: opts.scopeSlug ?? 'docs',
+		amountMinor: opts.amountMinor,
 	});
-	return syncOffer(api, token, projectId, created.body.id);
+	return setup.offer;
 }
 
 export async function getOffer(
@@ -202,8 +335,10 @@ export async function getOffer(
 	projectId: string,
 	offerId: string,
 ): Promise<OfferBody> {
-	const res = await api<OfferBody>('GET', `/v1/projects/${projectId}/offers/${offerId}`, {
+	const listed = await api<{ products: ProductBody[] }>('GET', `/v1/projects/${projectId}/products`, {
 		token,
 	});
-	return res.body;
+	const found = listed.body.products.find((row) => row.id === offerId);
+	if (!found) throw new Error(`product ${offerId} missing`);
+	return asOffer(found);
 }

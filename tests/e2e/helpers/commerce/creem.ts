@@ -131,7 +131,10 @@ export async function cleanupCreemWebhooks(
 			kept.push(`${id} ${name}`.trim());
 			continue;
 		}
-		const isCommerce = /\/v1\/commerce\/webhooks\//.test(url) || /\/v1\/webhooks\/commerce\//.test(url);
+		const isCommerce =
+			/\/v1\/commerce\/webhooks\//.test(url) ||
+			/\/v1\/webhooks\/commerce\//.test(url) ||
+			/\/v1\/webhooks\/payments\//.test(url);
 		const isKeep =
 			keepConnectionId &&
 			isCommerce &&

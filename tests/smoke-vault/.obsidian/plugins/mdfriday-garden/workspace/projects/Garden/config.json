@@ -49,11 +49,11 @@
       "enabled": true,
       "title": "Subscribe to updates",
       "description": "Get new posts by email.",
-      "project": "p_05062fcabcec173903fa21a6d4ee5580",
+      "project": "p_0ccc374ad583fff3e7fbb6d0971a4660",
       "endpoint": "https://api.fsky.top/v1/public/subscribe",
       "v": 1,
       "synced": true,
-      "syncedproject": "p_05062fcabcec173903fa21a6d4ee5580"
+      "syncedproject": "p_0ccc374ad583fff3e7fbb6d0971a4660"
     },
     "mdfriday": {
       "family": "folio",
@@ -73,7 +73,52 @@
         "pages": [],
         "enabled": true
       }
-    ]
+    ],
+    "mdf": {
+      "hosting": "custom",
+      "store": {
+        "profile": {
+          "displayName": "Sun Wei",
+          "handle": "",
+          "bio": "Quick about me",
+          "avatar": "Garden/images/me.png",
+          "socials": [
+            {
+              "id": "website",
+              "link": "https://sunwei.xyz"
+            },
+            {
+              "id": "github",
+              "link": "https://github.com/sunwei"
+            },
+            {
+              "id": "twitter",
+              "link": "https://x.com/sunwei"
+            }
+          ]
+        },
+        "offers": []
+      }
+    },
+    "author": {
+      "name": "Sun Wei",
+      "bio": "Quick about me",
+      "image": "Garden/images/me.png",
+      "socials": [
+        {
+          "id": "website",
+          "link": "https://sunwei.xyz"
+        },
+        {
+          "id": "github",
+          "link": "https://github.com/sunwei"
+        },
+        {
+          "id": "twitter",
+          "link": "https://x.com/sunwei"
+        }
+      ]
+    }
   },
   "publish": {
     "method": "cloudflare"
@@ -87,18 +132,18 @@
   "commerce": {
     "enable": true
   },
-  "canonicalHost": "https://abc.bullscows.top",
+  "canonicalHost": "https://garden1.gohugo.net",
   "services": {
     "mdfriday": {
-      "project": "p_05062fcabcec173903fa21a6d4ee5580",
+      "project": "p_0ccc374ad583fff3e7fbb6d0971a4660",
       "endpoint": "https://api.fsky.top"
     }
   },
   "domainSelection": {
     "domainIds": [
-      "dom_d150e331068e4fb6517e1c0a6af1d001"
+      "dom_0faecefb230105f55ecf657d017eece9"
     ],
-    "primaryDomainId": "dom_d150e331068e4fb6517e1c0a6af1d001",
+    "primaryDomainId": "dom_0faecefb230105f55ecf657d017eece9",
     "allowMoveFrom": []
   }
 }

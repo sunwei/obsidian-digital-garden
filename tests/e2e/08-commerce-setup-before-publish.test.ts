@@ -3,8 +3,8 @@
  *
  * Proves I5 path:
  *   Personal → create folder project → ensureRemoteBinding (mint p_…)
- *   → POST /scopes (no pages) → contact + Creem + offer (offer_not_ready)
- *   → publish protected docs → offer becomes sellable → reader buy → unlock
+ *   → POST /resources (no pages) → local Creem product sync
+ *   → publish protected docs → reader buy → unlock
  *
  * Opt-in (same gate as G6):
  *   E2E_COMMERCE=1 MDF_E2E_ENV=staging npm run test:e2e:commerce:setup:staging
@@ -65,7 +65,7 @@ const headed = process.env.E2E_HEADED === '1';
 
 describe(
 	'E2E Garden: commerce setup before publish (G6b)',
-	{ skip, timeout: 720_000 },
+	{ skip, timeout: 720_000, concurrency: 1 },
 	() => {
 		if (skip) {
 			it(`skipped: ${skipReason}`, () => {
@@ -172,16 +172,16 @@ ${docsCanary}
 			assert.equal(docsScope.slug, 'docs');
 			assert.equal(docsScope.pageCount ?? 0, 0);
 
-			const listed = await api<{ scopes: Array<{ slug: string; pageCount: number }> }>(
+			const listed = await api<{ resources: Array<{ slug: string; pageCount: number }> }>(
 				'GET',
-				`/v1/projects/${projectId}/scopes`,
+				`/v1/projects/${projectId}/resources`,
 				{ token: creator.token },
 			);
-			assert.ok(listed.body.scopes.some((s) => s.slug === 'docs' && s.pageCount === 0));
-			console.log(`  registered project=${projectId} siteId=${bound.siteId} scopes=docs (0 pages)`);
+			assert.ok(listed.body.resources.some((s) => s.slug === 'docs' && s.pageCount === 0));
+			console.log(`  registered project=${projectId} siteId=${bound.siteId} resources=docs (0 pages)`);
 		});
 
-		it('2. Plugin-equivalent Sales setup before publish → offer_not_ready', async () => {
+		it('2. Plugin-equivalent product setup before publish', async () => {
 			assert.ok(projectId);
 			const setup = await setupCommerceLikePlugin(api, creator.token, projectId, {
 				contactEmail,
@@ -195,9 +195,8 @@ ${docsCanary}
 			offer = setup.offer;
 
 			assert.ok(connection.id);
-			assert.equal(offerHasIssue(offer, 'offer_not_ready', 'docs'), true, 'expected offer_not_ready');
-			assert.equal(offer.sellable === true, false, 'must not be sellable before live pages');
-			console.log(`  offer=${offer.id} not_ready before publish (sellable=${offer.sellable})`);
+			assert.equal(offer.sellable, true, 'synced product is sellable after local Creem registration');
+			console.log(`  product=${offer.id} sellable=${offer.sellable} before publish`);
 		});
 
 		it('3. Publish protected docs → offer becomes sellable', async () => {
@@ -226,12 +225,12 @@ ${docsCanary}
 			assert.equal(docsHtml.includes(docsCanary), false);
 			parseAccessShell(docsHtml, env.apiBase);
 
-			const scopes = await api<{ scopes: Array<{ slug: string; pageCount: number }> }>(
+			const resources = await api<{ resources: Array<{ slug: string; pageCount: number }> }>(
 				'GET',
-				`/v1/projects/${projectId}/scopes`,
+				`/v1/projects/${projectId}/resources`,
 				{ token: creator.token },
 			);
-			const docs = scopes.body.scopes.find((s) => s.slug === 'docs');
+			const docs = resources.body.resources.find((s) => s.slug === 'docs');
 			assert.ok(docs && docs.pageCount >= 1, 'ingest should attach docs pages');
 
 			offer = await syncOffer(api, creator.token, projectId, offer.id);

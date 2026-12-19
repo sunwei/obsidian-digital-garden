@@ -2,55 +2,55 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://abc.bullscows.top/notes/index.html</loc>
+    <loc>https://garden1.gohugo.net/notes/index.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/notes/about.html</loc>
+    <loc>https://garden1.gohugo.net/notes/about.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/index.html</loc>
+    <loc>https://garden1.gohugo.net/index.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/privacy.html</loc>
+    <loc>https://garden1.gohugo.net/privacy.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/docs.html</loc>
+    <loc>https://garden1.gohugo.net/docs.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/notes/hello.html</loc>
+    <loc>https://garden1.gohugo.net/notes/hello.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/members.html</loc>
+    <loc>https://garden1.gohugo.net/members.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/pricing.html</loc>
+    <loc>https://garden1.gohugo.net/pricing.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/purchase.html</loc>
+    <loc>https://garden1.gohugo.net/purchase.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/secret.html</loc>
+    <loc>https://garden1.gohugo.net/secret.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/store.html</loc>
+    <loc>https://garden1.gohugo.net/store.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/categories/index.html</loc>
+    <loc>https://garden1.gohugo.net/categories/index.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url><url>
-    <loc>https://abc.bullscows.top/tags/index.html</loc>
+    <loc>https://garden1.gohugo.net/tags/index.html</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>

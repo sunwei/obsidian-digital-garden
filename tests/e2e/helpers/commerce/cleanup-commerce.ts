@@ -15,24 +15,12 @@ export async function disconnectAllPaymentConnections(
 	try {
 		const listed = await api<{ connections: { id?: string; status?: string }[] }>(
 			'GET',
-			'/v1/commerce/connections',
+			'/v1/payment-connections',
 			{ token },
 		);
 		for (const c of listed.body.connections || []) {
 			if (!c.id || c.status === 'disconnected') continue;
 			ids.push(c.id);
-			try {
-				await api('DELETE', `/v1/commerce/connections/${encodeURIComponent(c.id)}`, {
-					token,
-					ok: [200, 204],
-				});
-			} catch (err) {
-				console.warn(
-					'disconnect connection failed',
-					c.id,
-					err instanceof Error ? err.message.slice(0, 120) : err,
-				);
-			}
 		}
 	} catch (err) {
 		console.warn(

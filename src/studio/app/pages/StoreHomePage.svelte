@@ -60,7 +60,7 @@
 			const overview = await loadStoreOverview(plugin);
 			metrics = overview.metrics;
 			products = overview.products;
-			resources = listStoreResources();
+			resources = await listStoreResources(plugin);
 			coverImages = listStoreCoverImages();
 		} catch (error) {
 			console.log('[studio]', 'store-load-failed', error);

@@ -1,5 +1,5 @@
 import type { TranslationNamespace } from "../types";
-import { studioZhCn } from "./studio-zh-cn";
+import { studioZhCn } from "./studio-zh-cn.ts";
 
 /**
  * Simplified Chinese translations
