@@ -13,6 +13,9 @@
 	import ManageBrandingPage from './ManageBrandingPage.svelte';
 	import ManageThemePage from './ManageThemePage.svelte';
 	import ManageFormsPage from './ManageFormsPage.svelte';
+	import ManageResourcesPage from './ManageResourcesPage.svelte';
+	import ManageAccessPage from './ManageAccessPage.svelte';
+	import ManageStorePage from './ManageStorePage.svelte';
 	import type { ManageHubCardId } from '@mdfriday/ui/manage-hub';
 	import type { StudioAppItem } from '../adapters/projects';
 	import {
@@ -63,7 +66,9 @@
 
 	let activitiesCollapsed = $state(false);
 	let manageOpen = $state(false);
-	let managePage = $state<'hub' | 'branding' | 'theme' | 'forms'>('hub');
+	let managePage = $state<'hub' | 'branding' | 'theme' | 'forms' | 'resources' | 'access' | 'store'>(
+		'hub'
+	);
 	let previewMode = $state<'desktop' | 'mobile'>('desktop');
 	let running = $state<StudioRunKind | null>(null);
 	let progress = $state(0);
@@ -266,6 +271,36 @@
 					}}
 					onBackToHub={() => (managePage = 'hub')}
 				/>
+			{:else if manageOpen && managePage === 'resources'}
+				<ManageResourcesPage
+					{plugin}
+					{app}
+					onClose={() => {
+						manageOpen = false;
+						managePage = 'hub';
+					}}
+					onBackToHub={() => (managePage = 'hub')}
+				/>
+			{:else if manageOpen && managePage === 'access'}
+				<ManageAccessPage
+					{plugin}
+					{app}
+					onClose={() => {
+						manageOpen = false;
+						managePage = 'hub';
+					}}
+					onBackToHub={() => (managePage = 'hub')}
+				/>
+			{:else if manageOpen && managePage === 'store'}
+				<ManageStorePage
+					{plugin}
+					{app}
+					onClose={() => {
+						manageOpen = false;
+						managePage = 'hub';
+					}}
+					onBackToHub={() => (managePage = 'hub')}
+				/>
 			{:else if manageOpen}
 				<ManageHubPage
 					{plugin}
@@ -287,6 +322,18 @@
 						}
 						if (id === 'forms') {
 							managePage = 'forms';
+							return;
+						}
+						if (id === 'resources') {
+							managePage = 'resources';
+							return;
+						}
+						if (id === 'access') {
+							managePage = 'access';
+							return;
+						}
+						if (id === 'store') {
+							managePage = 'store';
 							return;
 						}
 						console.log('[studio]', 'manage-detail', id);

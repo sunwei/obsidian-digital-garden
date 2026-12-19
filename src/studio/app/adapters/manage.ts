@@ -1,9 +1,10 @@
 import type { ManageHubCard } from '@mdfriday/ui/manage-hub';
 import type FridayPlugin from '../../../main';
-import { readAccessEnabled } from '../../../access/access-service';
-import { isCommerceEnabled } from '../../../commerce/commerce-core';
 import { readSubscribeParams } from '../../../subscribe/subscribe-core';
 import { loadStudioProjectContext } from './project-run';
+import { countStudioResources } from './resources';
+import { countStudioAccessKeys } from './manage-access';
+import { countStudioStoreProducts } from './manage-store';
 
 export type StudioManageHub = {
 	name: string;
@@ -42,19 +43,31 @@ function themeStatus(params: Record<string, unknown>): string {
 	return 'Not set';
 }
 
-function storeStatus(config: Record<string, unknown>, params: Record<string, unknown>): string {
-	if (!isCommerceEnabled(config)) return 'Off';
-	const store = asRecord(asRecord(params.mdf).store);
-	const offers = Array.isArray(store.offers) ? store.offers.length : 0;
-	if (offers === 1) return '1 offer';
-	if (offers > 1) return `${offers} offers`;
-	return 'On';
+function storeStatus(count: number): string {
+	if (count === 0) return 'Off';
+	if (count === 1) return '1 product';
+	return `${count} products`;
 }
 
-function hubCards(config: Record<string, unknown>): ManageHubCard[] {
+function resourcesStatus(count: number): string {
+	if (count === 0) return 'Off';
+	if (count === 1) return '1 resource';
+	return `${count} resources`;
+}
+
+function accessStatus(count: number): string {
+	if (count === 0) return 'Off';
+	if (count === 1) return '1 key';
+	return `${count} keys`;
+}
+
+function hubCards(config: Record<string, unknown>, projectName: string): ManageHubCard[] {
 	const params = asRecord(config.params);
 	const subscribe = readSubscribeParams(params.subscribe);
 	const forms = Array.isArray(params.forms) ? params.forms.length : subscribe ? 1 : 0;
+	const resources = countStudioResources(projectName);
+	const keys = countStudioAccessKeys(projectName);
+	const products = countStudioStoreProducts(projectName);
 	return [
 		{
 			id: 'branding',
@@ -75,16 +88,22 @@ function hubCards(config: Record<string, unknown>): ManageHubCard[] {
 			status: forms === 0 ? 'Off' : forms === 1 ? '1 form' : `${forms} forms`
 		},
 		{
-			id: 'membership',
-			title: 'Membership',
-			description: 'Protect pages and issue visitor access',
-			status: readAccessEnabled(params) ? 'On' : 'Off'
+			id: 'resources',
+			title: 'Resources',
+			description: 'Named access groups for protected pages and products',
+			status: resourcesStatus(resources)
+		},
+		{
+			id: 'access',
+			title: 'Access',
+			description: 'Create keys, choose resources, and assign optional Audience contacts',
+			status: accessStatus(keys)
 		},
 		{
 			id: 'store',
 			title: 'Store',
 			description: 'Sell products and digital goods from this site',
-			status: storeStatus(config, params)
+			status: storeStatus(products)
 		}
 	];
 }
@@ -107,6 +126,6 @@ export async function loadStudioManageHub(
 		name: projectName,
 		liveLabel: ctx.liveUrl ? `Live · ${ctx.host}` : 'Not published yet',
 		folderPath,
-		cards: hubCards(config)
+		cards: hubCards(config, projectName)
 	};
 }

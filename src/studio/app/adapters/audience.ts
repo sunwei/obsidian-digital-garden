@@ -5,6 +5,7 @@
 import type {
 	AudienceOverview,
 	AudiencePersonDetail,
+	AudiencePersonDraft,
 	AudiencePersonRow
 } from '@mdfriday/ui/audience-shared';
 
@@ -197,4 +198,47 @@ export async function loadAudiencePerson(id: string): Promise<AudiencePersonDeta
 	await new Promise((r) => setTimeout(r, 120));
 	const found = PEOPLE.find((p) => p.id === id);
 	return found ? structuredClone(found) : null;
+}
+
+/**
+ * Reserved for the real Audience list API.
+ * Manage Access only references this Business Audience catalog.
+ */
+export async function loadAudiencePeople(): Promise<AudiencePersonRow[]> {
+	await new Promise((r) => setTimeout(r, 80));
+	return PEOPLE.map(toRow);
+}
+
+export type CreateAudiencePersonResult =
+	| { ok: true; person: AudiencePersonRow }
+	| { ok: false; message: string };
+
+/**
+ * Reserved for the real Audience create API.
+ * Fake: append to the in-memory Business Audience catalog.
+ */
+export async function createAudiencePerson(
+	draft: AudiencePersonDraft
+): Promise<CreateAudiencePersonResult> {
+	await new Promise((r) => setTimeout(r, 220));
+	const email = draft.email.trim().toLowerCase();
+	if (!email.includes('@')) {
+		return { ok: false, message: 'Enter a valid email.' };
+	}
+	const existing = PEOPLE.find((p) => p.email.toLowerCase() === email);
+	if (existing) {
+		return { ok: true, person: toRow(existing) };
+	}
+	const person: AudiencePersonDetail = {
+		id: `p-${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
+		name: draft.name?.trim() || undefined,
+		email,
+		tags: [],
+		addedAtLabel: 'Just now',
+		sourceLabel: 'Manual',
+		orders: [],
+		resources: []
+	};
+	PEOPLE.unshift(person);
+	return { ok: true, person: toRow(person) };
 }
