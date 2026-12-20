@@ -30,6 +30,7 @@
 			"@mdfriday/ui/split-action-button": ["../ui/src/patterns/split-action-button/index.ts"],
 			"@mdfriday/ui/workspace-split": ["../ui/src/patterns/workspace-split/index.ts"],
 			"@mdfriday/ui/live-site-card": ["../ui/src/patterns/live-site-card/index.ts"],
+			"@mdfriday/ui/deployment-history": ["../ui/src/patterns/deployment-history/index.ts"],
 			"@mdfriday/ui/build-progress": ["../ui/src/patterns/build-progress/index.ts"],
 			"@mdfriday/ui/deploy-preview-panel": ["../ui/src/patterns/deploy-preview-panel/index.ts"],
 			"@mdfriday/ui/publish-action-button": ["../ui/src/patterns/publish-action-button/index.ts"],

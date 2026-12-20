@@ -1,0 +1,21 @@
+{{- $enableToc := true -}}
+{{- if isset .Params "toc" -}}
+  {{- $enableToc = .Params.toc -}}
+{{- end -}}
+
+{{- if $enableToc -}}
+{{- $toc := .TableOfContents -}}
+{{- if $toc -}}
+<div class="toc desktop-only canopy-outline">
+    <div class="toc-header canopy-outline__header" aria-controls="toc-content">
+        <span class="toc-title">{{ i18n "toc.title" | default "On this page" }}</span>
+    </div>
+    <div id="toc-content" class="toc-content">
+        <ul class="overflow" id="toc-list">
+            {{ $toc }}
+            <li class="overflow-end"></li>
+        </ul>
+    </div>
+</div>
+{{- end -}}
+{{- end -}}

@@ -11,13 +11,11 @@
 		plugin: FridayPlugin;
 		i18nTick?: number;
 		app: StudioAppItem;
-		favorited?: boolean;
 		onClose: () => void;
-		onFavorite?: () => void;
 		onOpen?: (id: ManageHubCardId) => void;
 	}
 
-	let { plugin, i18nTick = 0, app, favorited = false, onClose, onFavorite, onOpen }: Props = $props();
+	let { plugin, i18nTick = 0, app, onClose, onOpen }: Props = $props();
 	const t = $derived.by(() => {
 		void i18nTick;
 		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
@@ -37,7 +35,7 @@
 		void i18nTick;
 		let cancelled = false;
 		name = projectName;
-		folderPath = `workspace/${projectName}`;
+		folderPath = projectName;
 		liveLabel = t('manage_loading');
 		cards = undefined;
 		void loadStudioManageHub(plugin, projectName).then((hub) => {
@@ -74,9 +72,8 @@
 		{name}
 		{liveLabel}
 		{folderPath}
-		{favorited}
+		showFavorite={false}
 		{cards}
-		{onFavorite}
 		onOpen={openCard}
 		copy={hubCopy}
 	/>

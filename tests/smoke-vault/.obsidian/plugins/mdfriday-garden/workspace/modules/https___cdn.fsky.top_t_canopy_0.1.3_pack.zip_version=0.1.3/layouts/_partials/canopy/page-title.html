@@ -1,0 +1,10 @@
+{{- /* Show params.logo when set; omit when empty so the title sits flush. */ -}}
+{{- $title := .Site.Title -}}
+<p class="page-title">
+    <a href="{{ .Site.Home.RelPermalink }}" aria-label="{{ $title }} home">
+        {{- with .Site.Params.logo -}}
+        <img class="page-title-logo" src="{{ trim (partial "resolve-asset" .) "\n\r\t " }}" alt="" width="28" height="28" aria-hidden="true" />
+        {{- end -}}
+        <span class="page-title-name">{{ $title }}</span>
+    </a>
+</p>

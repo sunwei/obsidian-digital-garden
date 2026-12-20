@@ -6,8 +6,13 @@
 	import { PublishActionButton } from '@mdfriday/ui/publish-action-button';
 	import { WorkspaceSplit } from '@mdfriday/ui/workspace-split';
 	import { LiveSiteCard } from '@mdfriday/ui/live-site-card';
-	import { BuildProgress } from '@mdfriday/ui/build-progress';
+	import {
+		DeploymentHistory,
+		type DeploymentHistoryItem
+	} from '@mdfriday/ui/deployment-history';
 	import { DeployPreviewPanel } from '@mdfriday/ui/deploy-preview-panel';
+	import { Notice } from 'obsidian';
+	import { untrack } from 'svelte';
 	import type FridayPlugin from '../../../main';
 	import ManageHubPage from './ManageHubPage.svelte';
 	import ManageBrandingPage from './ManageBrandingPage.svelte';
@@ -20,7 +25,7 @@
 	import type { ManageHubCardId } from '@mdfriday/ui/manage-hub';
 	import type { StudioAppItem } from '../adapters/projects';
 	import { studioT } from '../i18n';
-	import { buildProgressCopy, deployPreviewPanelCopy, workspaceSplitCopy } from '../copy';
+	import { deployPreviewPanelCopy, workspaceSplitCopy } from '../copy';
 	import {
 		loadStudioProjectContext,
 		noticeStudioError,
@@ -28,12 +33,21 @@
 		runStudioPublish,
 		type StudioRunKind
 	} from '../adapters/project-run';
+	import {
+		canRollbackStudioDeployments,
+		formatDeploymentTime,
+		loadStudioDeployments,
+		rollbackStudioDeployment,
+		unpublishStudioDeployment,
+		type StudioDeployment
+	} from '../adapters/deployments';
 
 	interface Props {
 		plugin: FridayPlugin;
 		i18nTick?: number;
 		app: StudioAppItem;
 		apps: StudioAppItem[];
+		autoPreview?: boolean;
 		authStatus: StudioTopbarAuth;
 		userName: string;
 		userEmail: string;
@@ -41,7 +55,6 @@
 		appearance?: ProfileAppearance;
 		onBack: () => void;
 		onSelectProject: (id: string) => void;
-		onToggleFavorite: (id: string) => void;
 		onLogin: () => void;
 		onLogout: () => void;
 		onUpgrade: () => void;
@@ -54,6 +67,7 @@
 		i18nTick = 0,
 		app,
 		apps,
+		autoPreview = false,
 		authStatus,
 		userName,
 		userEmail,
@@ -61,7 +75,6 @@
 		appearance = $bindable<ProfileAppearance>('system'),
 		onBack,
 		onSelectProject,
-		onToggleFavorite,
 		onLogin,
 		onLogout,
 		onUpgrade,
@@ -79,23 +92,49 @@
 	let running = $state<StudioRunKind | null>(null);
 	let progress = $state(0);
 	let progressMessage = $state('');
-	let runError = $state('');
-	let resultKind = $state<StudioRunKind | null>(null);
+	let previewError = $state('');
+	let publishError = $state('');
 	let previewUrl = $state('');
 	let liveUrl = $state('');
-	let displayHost = $state('');
-
-	const panelUrl = $derived(previewUrl || 'about:blank');
+	let panelSource = $state<'preview' | 'live'>('preview');
+	let deployments = $state<StudioDeployment[]>([]);
+	let deploymentProjectId = $state<string | null>(null);
+	let deploymentsLoading = $state(true);
+	let deploymentBusy = $state(false);
+	let rollingBackId = $state<string | null>(null);
+	let deploymentMessage = $state('');
 	const t = $derived.by(() => {
 		void i18nTick;
 		return (key: string, params?: Record<string, string | number>) => studioT(plugin, key, params);
 	});
-	const liveTitle = $derived(resultKind === 'preview' ? t('live_ready') : t('live_title'));
 	const splitCopy = $derived(workspaceSplitCopy(t));
 	const previewPanelCopy = $derived(deployPreviewPanelCopy(t));
-	const progressCopy = $derived(buildProgressCopy(t));
-	const showLiveCard = $derived(!running && !runError && Boolean(resultKind || liveUrl));
-	const cardUrl = $derived(resultKind === 'preview' ? previewUrl : liveUrl || previewUrl);
+	const showingLive = $derived(Boolean(liveUrl) && (panelSource === 'live' || !previewUrl));
+	const panelUrl = $derived(showingLive ? liveUrl : previewUrl || liveUrl || 'about:blank');
+	const panelTitle = $derived(showingLive ? t('preview_live_app') : t('preview_panel_title'));
+	const showLiveCard = $derived(Boolean(liveUrl) || running === 'publish' || Boolean(publishError));
+	const showPreviewCard = $derived(
+		Boolean(previewUrl) || running === 'preview' || Boolean(previewError) || !liveUrl
+	);
+	const historyItems = $derived<DeploymentHistoryItem[]>(
+		deployments.map((item) => ({
+			id: item.id,
+			version: t('history_version', { version: item.seq }),
+			time: formatDeploymentTime(plugin, item.publishedAt),
+			current: item.current
+		}))
+	);
+	const historyCopy = $derived({
+		title: t('history_title'),
+		current: t('history_current'),
+		view: t('history_view'),
+		unpublish: t('history_unpublish'),
+		rollback: t('history_rollback'),
+		rollingBack: t('history_rolling_back'),
+		empty: t('history_empty'),
+		loading: t('history_loading'),
+		actions: t('history_actions')
+	});
 	const appId = $derived(app.id);
 	const appName = $derived(app.name);
 	const topbarCopy = $derived({
@@ -134,39 +173,138 @@
 		support: t('support')
 	});
 
-	function showPreview(url: string) {
-		if (!url || previewUrl === url) return;
-		previewUrl = url;
+	async function refreshDeployments(name: string, id: string): Promise<string> {
+		const history = await loadStudioDeployments(plugin, name);
+		if (id !== appId) return liveUrl;
+		deployments = history.items;
+		deploymentProjectId = history.projectId;
+		deploymentsLoading = false;
+		deploymentMessage = history.items.length > 0 || history.liveReleaseId ? history.error : '';
+		if (history.known) {
+			liveUrl = history.liveReleaseId ? history.liveUrl : '';
+			if (!liveUrl && history.liveReleaseId) {
+				const ctx = await loadStudioProjectContext(plugin, name);
+				if (id === appId) liveUrl = ctx.liveUrl;
+			}
+		} else {
+			const ctx = await loadStudioProjectContext(plugin, name);
+			if (id === appId) liveUrl = ctx.liveUrl;
+		}
+		return liveUrl;
 	}
 
 	$effect(() => {
 		const id = appId;
 		const name = appName;
+		void autoPreview;
 		let cancelled = false;
 		running = null;
-		runError = '';
+		previewError = '';
+		publishError = '';
 		progress = 0;
-		resultKind = null;
 		previewUrl = '';
 		liveUrl = '';
-		displayHost = name;
+		panelSource = 'preview';
+		deployments = [];
+		deploymentProjectId = null;
+		deploymentsLoading = true;
+		deploymentMessage = '';
 		manageOpen = false;
 		insightsOpen = false;
 		managePage = 'hub';
-		void (async () => {
-			const ctx = await loadStudioProjectContext(plugin, name);
-			if (cancelled || id !== appId) return;
-			liveUrl = ctx.liveUrl;
-			displayHost = ctx.host;
-			if (ctx.liveUrl) {
-				resultKind = 'publish';
-				showPreview(ctx.liveUrl);
-			}
-		})();
+		untrack(() => {
+			void (async () => {
+				const ctx = await loadStudioProjectContext(plugin, name);
+				if (cancelled || id !== appId) return;
+				liveUrl = ctx.liveUrl;
+				await refreshDeployments(name, id);
+				if (cancelled || id !== appId) return;
+				// Entering the agent page builds a local preview with the saved configuration.
+				await run('preview');
+			})();
+		});
 		return () => {
 			cancelled = true;
 		};
 	});
+
+	async function copyUrl(url: string): Promise<boolean> {
+		if (!url) return false;
+		try {
+			await navigator.clipboard.writeText(url);
+			return true;
+		} catch (error) {
+			console.log('[studio]', 'copy-link-failed', error);
+			return false;
+		}
+	}
+
+	function showLiveInPanel() {
+		if (!liveUrl) return;
+		panelSource = 'live';
+	}
+
+	function showPreviewInPanel() {
+		if (!previewUrl) return;
+		panelSource = 'preview';
+	}
+
+	async function viewDeployment() {
+		if (liveUrl) {
+			panelSource = 'live';
+			return;
+		}
+		new Notice(plugin.i18n.t('ui.history_no_url') || 'No public URL for this project yet.', 3000);
+	}
+
+	async function unpublishDeployment() {
+		if (!deploymentProjectId || deploymentBusy) return;
+		if (!confirm(plugin.i18n.t('ui.revoke_share_confirm'))) return;
+		deploymentBusy = true;
+		try {
+			const result = await unpublishStudioDeployment(plugin, app.name, deploymentProjectId);
+			if (!result.ok) {
+				new Notice(result.error || t('history_unpublish_failed'), 5000);
+				return;
+			}
+			liveUrl = '';
+			publishError = '';
+			panelSource = 'preview';
+			await refreshDeployments(app.name, app.id);
+		} finally {
+			deploymentBusy = false;
+		}
+	}
+
+	async function rollbackDeployment(item: DeploymentHistoryItem) {
+		if (!deploymentProjectId || deploymentBusy) return;
+		const release = deployments.find((entry) => entry.id === item.id);
+		if (!release) return;
+		if (!canRollbackStudioDeployments(plugin)) {
+			new Notice(plugin.i18n.t('ui.account_history_personal_only'), 5000);
+			return;
+		}
+		const confirmText = (
+			plugin.i18n.t('ui.history_rollback_confirm') ||
+			'Roll back to「{{time}}」? The live site will be replaced by this version but stay public.'
+		).replace('{{time}}', item.version);
+		if (!confirm(confirmText)) return;
+		deploymentBusy = true;
+		rollingBackId = item.id;
+		try {
+			const result = await rollbackStudioDeployment(plugin, deploymentProjectId, item.id);
+			if (!result.ok) {
+				new Notice(result.error || t('history_rollback_failed'), 5000);
+				return;
+			}
+			new Notice(plugin.i18n.t('ui.history_rollback_done') || 'Live traffic rolled back', 4000);
+			await refreshDeployments(app.name, app.id);
+			if (liveUrl) panelSource = 'live';
+		} finally {
+			deploymentBusy = false;
+			rollingBackId = null;
+		}
+	}
 
 	function hostLabel(url: string): string {
 		try {
@@ -179,34 +317,40 @@
 
 	async function run(kind: StudioRunKind) {
 		if (running) return;
+		const name = app.name;
+		const id = app.id;
 		running = kind;
-		runError = '';
 		progress = 4;
 		progressMessage = '';
+		if (kind === 'preview') previewError = '';
+		else publishError = '';
 		try {
 			if (kind === 'preview') {
-				const result = await runStudioPreview(plugin, app.name, (pct, message) => {
+				const result = await runStudioPreview(plugin, name, (pct, message) => {
 					progress = pct;
 					progressMessage = message || '';
 				});
-				showPreview(result.url);
-				displayHost = hostLabel(result.url);
-				resultKind = 'preview';
+				if (id !== appId) return;
+				previewUrl = result.url;
+				panelSource = 'preview';
 			} else {
-				const result = await runStudioPublish(plugin, app.name, (pct, message) => {
+				const result = await runStudioPublish(plugin, name, (pct, message) => {
 					progress = pct;
 					progressMessage = message || '';
 				});
-				liveUrl = result.url;
-				showPreview(result.url);
-				displayHost = hostLabel(result.url);
-				resultKind = 'publish';
+				if (id !== appId) return;
+				const ctx = await loadStudioProjectContext(plugin, name);
+				liveUrl = ctx.liveUrl || result.url;
+				panelSource = 'live';
+				await refreshDeployments(name, id);
 			}
 		} catch (error) {
-			runError = error instanceof Error ? error.message : String(error);
+			const message = error instanceof Error ? error.message : String(error);
+			if (kind === 'preview') previewError = message;
+			else publishError = message;
 			noticeStudioError(plugin, kind === 'preview' ? t('preview') : t('publish'), error);
 		} finally {
-			running = null;
+			if (id === appId) running = null;
 		}
 	}
 </script>
@@ -234,12 +378,9 @@
 				projectId={app.id}
 				projectName={app.name}
 				projects={apps.map((item) => ({ id: item.id, name: item.name }))}
-				favorited={app.favorited}
+				showFavorite={false}
 				switchLabel={t('switch_project')}
-				favoriteLabel={t('favorite_add')}
-				unfavoriteLabel={t('favorite_remove')}
 				onSelect={onSelectProject}
-				onToggleFavorite={() => onToggleFavorite(app.id)}
 			/>
 		{/snippet}
 
@@ -284,30 +425,68 @@
 
 		{#snippet left()}
 			<div class="agent-page__side">
-				{#if running || runError}
-					<BuildProgress
-						kind={running ?? 'preview'}
-						percentage={progress}
-						description={progressMessage || undefined}
-						error={runError || undefined}
-						copy={progressCopy}
-					/>
-				{:else if showLiveCard && cardUrl}
+				{#if showLiveCard}
 					<LiveSiteCard
-						title={liveTitle}
-						host={displayHost}
-						hostHref={cardUrl}
+						variant="live"
+						title={running === 'publish'
+							? t('live_publishing')
+							: publishError
+								? t('live_publish_failed')
+								: t('live_title')}
+						host={liveUrl ? hostLabel(liveUrl) : app.name}
+						hostHref={liveUrl}
+						building={running === 'publish'}
+						percentage={progress}
+						progressLabel={progressMessage || t('build_publish_desc')}
+						error={running === 'publish' ? '' : publishError}
 						showVisibility={false}
 						onLabel={t('live_on')}
 						servedLabel={t('live_served')}
 						visitLabel={t('live_visit')}
 						copyLabel={t('live_copy')}
-						renameLabel={t('live_rename')}
-						onVisit={() => window.open(cardUrl, '_blank', 'noreferrer')}
-						onCopyLink={() => void navigator.clipboard.writeText(cardUrl)}
-						onRename={() => console.log('[studio]', 'rename', app.id)}
+						copiedLabel={t('apps_copied')}
+						onVisit={showLiveInPanel}
+						onCopyLink={() => copyUrl(liveUrl)}
 					/>
 				{/if}
+
+				{#if showPreviewCard}
+					<LiveSiteCard
+						variant="preview"
+						title={running === 'preview'
+							? t('preview_building')
+							: previewError
+								? t('preview_failed')
+								: t('preview_ready')}
+						host={previewUrl ? hostLabel(previewUrl) : app.name}
+						hostHref={previewUrl}
+						building={running === 'preview'}
+						percentage={progress}
+						progressLabel={progressMessage || t('build_preview_desc')}
+						error={running === 'preview' ? '' : previewError}
+						showVisibility={false}
+						onLabel={t('live_on')}
+						servedLabel={t('preview_served')}
+						visitLabel={t('preview_visit')}
+						copyLabel={t('live_copy')}
+						copiedLabel={t('apps_copied')}
+						onVisit={showPreviewInPanel}
+						onCopyLink={() => copyUrl(previewUrl)}
+					/>
+				{/if}
+
+				<DeploymentHistory
+					items={historyItems}
+					loading={deploymentsLoading}
+					busy={deploymentBusy}
+					{rollingBackId}
+					canRollback={canRollbackStudioDeployments(plugin)}
+					message={deploymentMessage}
+					copy={historyCopy}
+					onView={() => void viewDeployment()}
+					onUnpublish={() => void unpublishDeployment()}
+					onRollback={(item) => void rollbackDeployment(item)}
+				/>
 			</div>
 		{/snippet}
 
@@ -392,12 +571,10 @@
 					{plugin}
 					{i18nTick}
 					{app}
-					favorited={app.favorited}
 					onClose={() => {
 						manageOpen = false;
 						managePage = 'hub';
 					}}
-					onFavorite={() => onToggleFavorite(app.id)}
 					onOpen={(id: ManageHubCardId) => {
 						if (id === 'branding') {
 							managePage = 'branding';
@@ -428,7 +605,7 @@
 				/>
 			{:else}
 					<DeployPreviewPanel
-					title={t('preview_live_app')}
+					title={panelTitle}
 					displayUrl={panelUrl === 'about:blank' ? app.name : panelUrl}
 					previewSrc={panelUrl}
 					bind:previewMode

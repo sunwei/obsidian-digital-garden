@@ -1,0 +1,21 @@
+{{- /* User static (params.mdfriday.userStatic) → relURL; else theme CDN via asset partial.
+     Paths may be vault-relative (Garden/images/x.png) or site-absolute (/Garden/images/x.png);
+     userStatic keys are vault-relative (no leading slash), same as logo / favicon.
+     Use global Site + index — shortcode/page contexts and missing mdfriday must not throw. */ -}}
+{{- $path := . -}}
+{{- if not $path -}}
+{{- else if or (hasPrefix $path "http://") (hasPrefix $path "https://") (hasPrefix $path "//") -}}
+  {{- $path -}}
+{{- else -}}
+  {{- $lookup := $path -}}
+  {{- if hasPrefix $path "/" -}}
+    {{- $lookup = substr $path 1 -}}
+  {{- end -}}
+  {{- $mdf := index Site.Params "mdfriday" | default dict -}}
+  {{- $userStatic := index $mdf "userStatic" | default dict -}}
+  {{- if index $userStatic $lookup -}}
+    {{- $lookup | relURL -}}
+  {{- else -}}
+    {{- partial "asset" $lookup -}}
+  {{- end -}}
+{{- end -}}

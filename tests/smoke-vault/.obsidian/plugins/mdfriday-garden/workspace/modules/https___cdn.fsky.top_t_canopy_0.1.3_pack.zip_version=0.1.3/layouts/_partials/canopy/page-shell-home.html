@@ -1,0 +1,35 @@
+{{- /* Canopy home shell — only .center scrolls (Publish). */ -}}
+<div class="canopy-shell">
+    <div id="canopy-body">
+        <aside class="sidebar left">
+            {{- partial "canopy/sidebar-left.html" . -}}
+        </aside>
+        <div class="center">
+            <div class="page-header">
+                <div class="popover-hint">
+                    {{- if not .IsHome -}}
+                    {{- partial "canopy/breadcrumbs.html" . -}}
+                    {{- end -}}
+                </div>
+            </div>
+            <article class="popover-hint">
+                {{- if .Title -}}
+                <header class="article-header">
+                    {{- partial "canopy/article-title.html" . -}}
+                    {{- partial "canopy/content-meta.html" . -}}
+                    {{- partial "canopy/tag-list.html" . -}}
+                </header>
+                {{- end -}}
+                {{- with .WikilinkContent -}}
+                <div class="article-content">{{ . }}</div>
+                {{- end -}}
+                {{- partial "canopy/recent-notes.html" . -}}
+                {{- partial "subscribe.html" (dict "Page" . "variant" "full" "placement" "home") -}}
+            </article>
+            {{- partial "canopy/footer-content.html" . -}}
+        </div>
+        <aside class="sidebar right">
+            {{- partial "canopy/sidebar-right.html" . -}}
+        </aside>
+    </div>
+</div>

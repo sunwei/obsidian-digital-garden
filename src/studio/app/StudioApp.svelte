@@ -23,6 +23,7 @@
 	import GrantAccessPage from './pages/GrantAccessPage.svelte';
 	import AgentAppPage from './pages/AgentAppPage.svelte';
 	import { listStudioApps, type StudioAppItem } from './adapters/projects';
+	import { captureStudioSitePreview } from './adapters/capture-site-preview';
 	import { listStudioDomains } from './adapters/domains';
 	import { studioT } from './i18n';
 
@@ -55,6 +56,8 @@
 	let domainsLoading = $state(false);
 	let domainsLoaded = $state(false);
 	let activeAppId = $state<string | null>(null);
+	let autoPreviewId = $state<string | null>(null);
+	let autoPreviewToken = $state(0);
 	const activeApp = $derived(apps.find((item) => item.id === activeAppId) ?? null);
 	let authStatus = $state<StudioTopbarAuth>('guest');
 	let userEmail = $state('');
@@ -115,7 +118,11 @@
 	}
 
 	function syncAuthFromPlugin() {
-		const signedIn = Boolean(plugin.settings.mdfKey && plugin.settings.mdfKeyKind === 'user');
+		const signedIn = Boolean(
+			plugin.settings.mdfKey &&
+				plugin.settings.mdfKeyKind === 'user' &&
+				!plugin.settings.mdfAccountSignedOut
+		);
 		authStatus = signedIn ? 'authenticated' : 'guest';
 		if (signedIn) {
 			userEmail = plugin.settings.mdfAccountEmail || '';
@@ -132,7 +139,7 @@
 		const mgr = plugin.projectServiceManager;
 		if (!mgr) return;
 		await mgr.ensureMdfKey();
-		if (plugin.settings.mdfKey) {
+		if (plugin.settings.mdfKey && !plugin.settings.mdfAccountSignedOut) {
 			await mgr.refreshCloudflareAccount();
 		}
 		syncAuthFromPlugin();
@@ -143,6 +150,8 @@
 			a.id === b.id &&
 			a.name === b.name &&
 			a.url === b.url &&
+			a.path === b.path &&
+			a.siteUrl === b.siteUrl &&
 			a.published === b.published &&
 			a.previewSrc === b.previewSrc &&
 			a.status === b.status
@@ -156,10 +165,27 @@
 		apps = next.map((item) => {
 			const prev = prevById.get(item.id);
 			if (!prev) return item;
-			const merged = { ...item, favorited: prev.favorited };
+			const merged = {
+				...item,
+				favorited: prev.favorited,
+				previewSrc:
+					prev.previewSrc && prev.siteUrl === item.siteUrl ? prev.previewSrc : item.previewSrc
+			};
 			return sameApp(prev, merged) && prev.favorited === merged.favorited ? prev : merged;
 		});
 		appsLoading = false;
+		void fillAppPreviews();
+	}
+
+	async function fillAppPreviews() {
+		for (const item of apps) {
+			if (!item.siteUrl || item.previewSrc) continue;
+			const previewSrc = await captureStudioSitePreview(item.siteUrl);
+			if (!previewSrc) continue;
+			apps = apps.map((app) =>
+				app.id === item.id && app.siteUrl === item.siteUrl ? { ...app, previewSrc } : app
+			);
+		}
 	}
 
 	async function refreshDomains() {
@@ -171,9 +197,9 @@
 
 	async function syncFromHost() {
 		const mgr = plugin.projectServiceManager;
-		if (mgr && plugin.settings.mdfKey) {
+		if (mgr && plugin.settings.mdfKey && !plugin.settings.mdfAccountSignedOut) {
 			await mgr.refreshCloudflareAccount();
-		} else {
+		} else if (!plugin.settings.mdfKey) {
 			await ensureGuestSession();
 		}
 		syncAuthFromPlugin();
@@ -204,9 +230,22 @@
 		}, 2500);
 	}
 
+	async function openAppWithPreview(request: { name: string; preview: boolean }) {
+		await refreshApps({ silent: true });
+		nav = 'apps';
+		autoPreviewId = request.preview ? request.name : null;
+		autoPreviewToken += 1;
+		activeAppId = request.name;
+	}
+
 	onMount(() => {
 		plugin.studioComponent = {
-			onAccountUpdated: () => syncFromHost()
+			onAccountUpdated: async () => {
+				plugin.settings.mdfAccountSignedOut = false;
+				await plugin.saveSettings();
+				await syncFromHost();
+			},
+			openApp: (request) => openAppWithPreview(request)
 		};
 		const onFocus = () => {
 			void syncFromHost();
@@ -216,15 +255,22 @@
 			i18nTick += 1;
 			syncAuthFromPlugin();
 		});
+		nav = 'apps';
+		activeAppId = null;
 		void (async () => {
 			await ensureGuestSession();
 			await refreshApps();
+			const pending = plugin.pendingStudioApp;
+			if (pending) {
+				plugin.pendingStudioApp = null;
+				await openAppWithPreview(pending);
+			}
 		})();
 		return () => {
 			stopClaimPoll();
 			window.removeEventListener('focus', onFocus);
 			plugin.app.workspace.offref(langRef);
-			if (plugin.studioComponent?.onAccountUpdated) {
+			if (plugin.studioComponent) {
 				plugin.studioComponent = undefined;
 			}
 		};
@@ -237,6 +283,7 @@
 
 	function navigate(key: StudioTopbarNav) {
 		activeAppId = null;
+		autoPreviewId = null;
 		nav = key;
 		if (key !== 'domains') domainsView = 'list';
 		if (key !== 'audience') audienceView = { name: 'list' };
@@ -260,7 +307,12 @@
 	}
 
 	function openApp(id: string) {
+		autoPreviewId = null;
 		activeAppId = id;
+	}
+
+	async function openCreatedApp(name: string) {
+		await openAppWithPreview({ name, preview: true });
 	}
 
 	async function handleLogin() {
@@ -268,9 +320,8 @@
 		startClaimPoll();
 	}
 
-	async function handleUpgrade() {
-		await plugin.openAccountInBrowser({ intent: 'upgrade' });
-		startClaimPoll();
+	function handleUpgrade() {
+		window.open('https://mdfriday.com/pricing/', '_blank', 'noreferrer');
 	}
 
 	async function handleLogout() {
@@ -278,20 +329,22 @@
 		const mgr = plugin.projectServiceManager;
 		if (mgr) await mgr.logoutCloudflareUser();
 		else {
-			plugin.clearMdfKey('logout');
+			plugin.settings.mdfAccountSignedOut = true;
 			await plugin.saveSettings();
 		}
-		await ensureGuestSession();
+		syncAuthFromPlugin();
 		await refreshApps();
 	}
 </script>
 
 <MdfUI theme="obsidian" class="studio-shell">
 	{#if activeApp}
+		{#key autoPreviewToken}
 		<AgentAppPage
 			{plugin}
 			{i18nTick}
 			app={activeApp}
+			autoPreview={autoPreviewId === activeApp.id}
 			{apps}
 			{authStatus}
 			{userName}
@@ -300,18 +353,17 @@
 			bind:appearance
 			onBack={() => {
 				activeAppId = null;
+				autoPreviewId = null;
 				nav = 'apps';
 			}}
 			onSelectProject={openApp}
-			onToggleFavorite={(id) => {
-				apps = apps.map((a) => (a.id === id ? { ...a, favorited: !a.favorited } : a));
-			}}
 			onLogin={() => void handleLogin()}
 			onLogout={() => void handleLogout()}
-			onUpgrade={() => void handleUpgrade()}
+			onUpgrade={() => handleUpgrade()}
 			onUserSettings={() => plugin.openSettingsTab()}
 			onAppearanceChange={(v) => stub('appearance', v)}
 		/>
+		{/key}
 	{:else}
 		<StudioTopbar
 			activeNav={nav}
@@ -327,7 +379,7 @@
 			onLogin={() => void handleLogin()}
 			onLogout={() => void handleLogout()}
 			onUserSettings={() => plugin.openSettingsTab()}
-			onUpgrade={() => void handleUpgrade()}
+			onUpgrade={() => handleUpgrade()}
 		/>
 
 		<main class="studio-main">
@@ -337,12 +389,8 @@
 					{i18nTick}
 					{apps}
 					loading={appsLoading}
-					onFavorite={(id) => {
-						apps = apps.map((a) => (a.id === id ? { ...a, favorited: !a.favorited } : a));
-					}}
 					onOpen={openApp}
-					onNewVersion={(id) => stub('new-version', id)}
-					onCreated={() => void refreshApps()}
+					onCreated={openCreatedApp}
 				/>
 			{:else if nav === 'domains' && domainsView === 'add'}
 				<AddDomainPage

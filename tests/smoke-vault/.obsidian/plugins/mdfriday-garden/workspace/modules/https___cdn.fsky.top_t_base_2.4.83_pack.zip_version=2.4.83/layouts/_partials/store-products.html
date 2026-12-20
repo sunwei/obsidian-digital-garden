@@ -1,0 +1,39 @@
+{{- /* Static product stack + checkout root attrs for commerce.js. */ -}}
+{{- $store := mdfStore -}}
+{{- $attrs := mdfCommerceAttrs "store" -}}
+{{- with $attrs -}}
+<div
+  id="mdf-store-root"
+  class="mdf-store-root mdf-commerce"
+  data-endpoint="{{ .endpoint }}"
+  data-project="{{ .project }}"
+  data-privacy="{{ partial "commerce-page-href.html" .privacy }}"
+  data-msg-buy="{{ i18n "commerce.buy" }}"
+  data-msg-empty="{{ i18n "commerce.store.empty" }}"
+  data-msg-test="{{ i18n "commerce.test_mode" }}"
+  data-msg-one-time="{{ i18n "commerce.billing.one_time" }}"
+  data-msg-month="{{ i18n "commerce.billing.month" }}"
+  data-msg-year="{{ i18n "commerce.billing.year" }}"
+  data-msg-confirm-title="{{ i18n "commerce.confirm.title" }}"
+  data-msg-email="{{ i18n "commerce.confirm.email" }}"
+  data-msg-email-invalid="{{ i18n "commerce.confirm.email_invalid" }}"
+  data-msg-notice="{{ i18n "commerce.confirm.notice" }}"
+  data-msg-privacy="{{ i18n "commerce.footer.privacy" }}"
+  data-msg-pay="{{ i18n "commerce.confirm.pay" }}"
+  data-msg-back="{{ i18n "commerce.confirm.back" }}"
+  data-msg-unavailable="{{ i18n "commerce.confirm.unavailable" }}"
+  data-msg-network="{{ i18n "commerce.confirm.network" }}"
+>
+  {{- if $store.offers -}}
+  <div class="mdf-store-products">
+    {{- range $store.offers -}}
+      {{- partial "store-product-card.html" (dict "Offer" .) -}}
+    {{- end -}}
+  </div>
+  {{- else -}}
+  <p class="mdf-store-empty">{{ i18n "commerce.store.empty" | default "No products yet." }}</p>
+  {{- end -}}
+</div>
+{{- else -}}
+<p class="mdf-store-empty">{{ i18n "commerce.store.empty" | default "No products yet." }}</p>
+{{- end -}}

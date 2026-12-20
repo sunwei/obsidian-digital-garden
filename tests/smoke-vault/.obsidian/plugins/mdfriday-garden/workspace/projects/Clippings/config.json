@@ -1,0 +1,64 @@
+{
+  "baseURL": "/s/Q18r98/",
+  "title": "Clippings",
+  "contentDir": "content",
+  "publishDir": "public",
+  "defaultContentLanguage": "en",
+  "taxonomies": {
+    "tag": "tags",
+    "category": "categories"
+  },
+  "module": {
+    "imports": [
+      {
+        "path": "https://cdn.fsky.top/t/canopy/0.1.3/pack.zip?version=0.1.3"
+      }
+    ]
+  },
+  "markdown": {
+    "useInternalRenderer": true
+  },
+  "params": {
+    "branding": true,
+    "search": {
+      "enable": true,
+      "variant": "inline",
+      "trigger": "sidebar",
+      "content": true,
+      "cjk": true
+    },
+    "explorer": true,
+    "graph": true,
+    "clipboard": true,
+    "toc": {
+      "variant": "interactive"
+    },
+    "breadcrumbs": true,
+    "readerMode": true,
+    "defaultTheme": "dark",
+    "favicon": "favicon.svg",
+    "mdfriday": {
+      "family": "canopy",
+      "variant": "canopy",
+      "version": "0.1.3"
+    },
+    "navLinks": [],
+    "mdf": {
+      "hosting": "share"
+    }
+  },
+  "publish": {
+    "method": "cloudflare"
+  },
+  "languages": {
+    "en": {
+      "contentDir": "content",
+      "weight": 1
+    }
+  },
+  "commerce": {
+    "enable": false
+  },
+  "services": {},
+  "canonicalHost": "https://share.fsky.top"
+}

@@ -1,0 +1,41 @@
+{{- /* One product card. Expects dict: Offer (store offer view). */ -}}
+{{- $o := .Offer -}}
+{{- if $o -}}
+<article class="mdf-store-card border">
+  {{- with $o.imageUrl -}}
+  <div class="mdf-store-card__media">
+    <img src="{{ partial "resolve-asset" . }}" alt="{{ $o.name }}" loading="lazy" />
+  </div>
+  {{- end -}}
+  <div class="mdf-store-card__body">
+    <div class="mdf-store-card__meta">
+      <h2 class="mdf-store-card__name">{{ $o.name }}</h2>
+      {{- with $o.summary -}}
+      <p class="mdf-store-card__summary">{{ . }}</p>
+      {{- end -}}
+    </div>
+    {{- if $o.prices -}}
+    <div class="mdf-store-card__prices">
+      {{- range $o.prices -}}
+      {{- $major := div .amountMinor 100.0 -}}
+      {{- $label := printf "%.2f" $major -}}
+      {{- if eq .currency "USD" -}}{{- $label = printf "$%s" $label -}}
+      {{- else -}}{{- $label = printf "%s %s" $label .currency -}}{{- end -}}
+      {{- if eq .billing "recurring" -}}
+        {{- if eq .interval "year" -}}{{- $label = printf "%s/%s" $label (i18n "commerce.billing.year") -}}
+        {{- else -}}{{- $label = printf "%s/%s" $label (i18n "commerce.billing.month") -}}{{- end -}}
+      {{- end -}}
+      <button
+        type="button"
+        class="mdf-store-buy chip fill primary"
+        data-offer-id="{{ $o.id }}"
+        data-price-id="{{ .id }}"
+        data-offer-name="{{ $o.name }}"
+        data-price-label="{{ $label }}"
+      >{{ $label }}</button>
+      {{- end -}}
+    </div>
+    {{- end -}}
+  </div>
+</article>
+{{- end -}}

@@ -1,0 +1,40 @@
+{{/* Publish-like left rail:
+     title → search+tools (one row) → file tree (fills middle, no "Explorer" label) → navLinks (bottom). */}}
+{{- partial "canopy/page-title.html" . -}}
+<div class="flex-component canopy-chrome-row">
+    {{- $page := . -}}
+    {{- with .Site.Params.search -}}
+    {{- if .enable -}}
+    <div class="canopy-chrome-row__search">
+        {{- partial "canopy/search.html" $page -}}
+    </div>
+    {{- end -}}
+    {{- end -}}
+    <div class="canopy-chrome-row__tools">
+        <div class="canopy-chrome-row__tool">
+            {{- partial "canopy/darkmode.html" . -}}
+        </div>
+        {{- if not (or (in .RelPermalink "/tags/") (in .RelPermalink "/categories/")) -}}
+        {{- if .Site.Params.readerMode -}}
+        <div class="canopy-chrome-row__tool">
+            {{- partial "canopy/readermode.html" . -}}
+        </div>
+        {{- end -}}
+        {{- end -}}
+        <div class="canopy-chrome-row__tool">
+            {{- partial "canopy/theme-preset.html" . -}}
+        </div>
+    </div>
+</div>
+{{- if .Site.Params.explorer -}}
+{{- partial "canopy/explorer.html" . -}}
+{{- end -}}
+{{- with .Site.Params.navLinks -}}
+<nav class="canopy-site-nav" aria-label="Site">
+	{{- range . -}}
+	{{- $href := .url | default .href | default "#" -}}
+	{{- $abs := or (hasPrefix $href "http://") (hasPrefix $href "https://") -}}
+	<a class="canopy-site-nav__link" href="{{ if $abs }}{{ $href }}{{ else }}{{ $href | relURL }}{{ end }}">{{ .title | default .name }}</a>
+	{{- end -}}
+</nav>
+{{- end -}}

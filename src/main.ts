@@ -52,6 +52,7 @@ import {openSubscriberExportPicker} from './subscribe/subscribe-service';
 import {NewsletterComposerModal} from './newsletter/newsletter-composer-modal';
 import {NewsletterSetupModal} from './settings/newsletter/newsletter-setup-modal';
 import {activateStudioView, registerStudio, STUDIO_ONLY} from './studio';
+import {studioT} from './studio/app/i18n';
 
 // PC-only module types (dynamically imported)
 import type {Site} from "./site";
@@ -148,6 +149,11 @@ interface FridaySettings {
 	mdfQuotaFeatures: string[] | null;
 	/** Cached email from GET /v1/account (Google / Personal), display only */
 	mdfAccountEmail: string | null;
+	/**
+	 * Studio Log out keeps the device MDF Key and marks the account session signed out.
+	 * Login / claim clears this flag. The Key itself stays on disk.
+	 */
+	mdfAccountSignedOut: boolean;
 	/** Set after first successful Cloudflare publish (Growth Card) */
 	hasPublishedOnce: boolean;
 	/**
@@ -208,6 +214,7 @@ const DEFAULT_SETTINGS: FridaySettings = {
 	mdfQuotaMaxCustomDomains: null,
 	mdfQuotaFeatures: null,
 	mdfAccountEmail: null,
+	mdfAccountSignedOut: false,
 	hasPublishedOnce: false,
 	pathConfigs: {},
 	dnsCredentialIndex: [],
@@ -282,7 +289,10 @@ export default class FridayPlugin extends Plugin {
 	
 	// Site.svelte component reference (for new event-driven architecture)
 	siteComponent?: SiteComponentHandle
-	studioComponent?: { onAccountUpdated?: () => void | Promise<void> }
+	studioComponent?: {
+		onAccountUpdated?: () => void | Promise<void>;
+		openApp?: (request: { name: string; preview: boolean }) => void | Promise<void>;
+	}
 
 	/**
 	 * If apply ran before Site.svelte onMount registered the handle, keep the
@@ -332,14 +342,15 @@ export default class FridayPlugin extends Plugin {
 				(event === 'upgrade' && statusOk);
 			if (accountRefreshOk) {
 				const delivered = typeof params.key === 'string' ? params.key.trim() : '';
+				this.settings.mdfAccountSignedOut = false;
 				if (delivered.startsWith('MDF_')) {
 					this.settings.mdfKey = delivered;
 					this.settings.mdfKeyEnv = DEFAULT_CLOUDFLARE_ENV;
 					this.settings.mdfKeyKind = 'user';
-					await this.saveSettings();
 					this.setCloudflareKey(delivered, 'user');
 					this.refreshSettingsUi();
 				}
+				await this.saveSettings();
 				const mgr = this.projectServiceManager;
 				if (mgr) {
 					const r = await mgr.refreshCloudflareAccount();
@@ -537,7 +548,7 @@ export default class FridayPlugin extends Plugin {
 				.onClick(async () => {
 					if (STUDIO_ONLY) {
 						console.log('[studio]', 'open-in-mdfriday', folder.path);
-						await activateStudioView(this);
+						await this.openStudioAppFromFolder(folder);
 						return;
 					}
 					await this.openOrFollowSelection(folder, null, { createIfMissing: true });
@@ -1281,6 +1292,98 @@ export default class FridayPlugin extends Plugin {
 		return created ? { ok: true, name } : { ok: false, error: 'failed' };
 	}
 
+	/**
+	 * Reuse the project linked to this folder, or create one with the default configuration.
+	 * Used by New App and by right-click "Open in MDFriday Digital Garden".
+	 */
+	async ensureStudioAppForFolder(
+		folder: TFolder
+	): Promise<{ ok: true; name: string } | { ok: false }> {
+		try {
+			const vaultPath = folder.isRoot() ? '/' : normalizeVaultPath(folder.path) || folder.path;
+			const existingByPath = folder.isRoot()
+				? await this.findStudioProjectForRoot()
+				: await this.findLocalProjectByVaultPath(vaultPath);
+			if (existingByPath && !existingByPath.name.startsWith('_mdf_')) {
+				return { ok: true, name: existingByPath.name };
+			}
+
+			let projectName = folder.isRoot()
+				? this.app.vault.getName()
+				: this.getProjectNameFromSelection(folder, null);
+			if (!projectName) return { ok: false };
+
+			const existingProject = await this.getFoundryProject(projectName);
+			if (existingProject) {
+				const primary = projectPrimaryVaultPath(this, existingProject);
+				const samePath = folder.isRoot()
+					? this.isVaultRootSource(primary)
+					: !primary || pathsEqual(primary, vaultPath);
+				if (samePath) return { ok: true, name: projectName };
+				projectName = this.uniqueProjectNameForPath(
+					folder.isRoot() ? this.app.vault.getName() : vaultPath,
+					projectName
+				);
+				const collision = await this.getFoundryProject(projectName);
+				if (collision) {
+					const collisionPath = projectPrimaryVaultPath(this, collision);
+					const collisionMatches = folder.isRoot()
+						? this.isVaultRootSource(collisionPath)
+						: pathsEqual(collisionPath, vaultPath);
+					if (collisionMatches) return { ok: true, name: projectName };
+				}
+			}
+
+			const created = await this.createFoundryProject(projectName, folder, null);
+			return created ? { ok: true, name: projectName } : { ok: false };
+		} catch (error) {
+			console.log('[studio]', 'create-app-from-folder-failed', error);
+			return { ok: false };
+		}
+	}
+
+	private isVaultRootSource(primary: string | null): boolean {
+		if (primary == null) return false;
+		const normalized = primary.replace(/\\/g, '/').replace(/\/+$/, '');
+		const base = this.vaultBasePath?.replace(/\\/g, '/').replace(/\/+$/, '');
+		return normalized === '' || normalized === '/' || (!!base && normalized === base);
+	}
+
+	private async findStudioProjectForRoot(): Promise<ObsidianProjectInfo | null> {
+		if (!this.foundryProjectService || !this.absWorkspacePath) return null;
+		const result = await this.foundryProjectService.listProjects(this.absWorkspacePath);
+		if (!result.success || !result.data) return null;
+		for (const project of result.data) {
+			if (project.name.startsWith('_mdf_')) continue;
+			const primary = projectPrimaryVaultPath(this, project);
+			if (this.isVaultRootSource(primary)) return project;
+			const sources = [
+				project.fileLink?.sourcePath,
+				...(project.contentLinks ?? []).map((link) => link.sourcePath)
+			];
+			if (sources.some((source) => this.isVaultRootSource(source ?? null))) return project;
+		}
+		return null;
+	}
+
+	/** Open Studio on the agent page for a folder, creating its project when needed, and preview it. */
+	async openStudioAppFromFolder(folder: TFolder): Promise<void> {
+		const result = await this.ensureStudioAppForFolder(folder);
+		await activateStudioView(this);
+		if (!result.ok) {
+			new Notice(studioT(this, 'apps_create_failed'));
+			return;
+		}
+		const request = { name: result.name, preview: true };
+		if (this.studioComponent?.openApp) {
+			await this.studioComponent.openApp(request);
+		} else {
+			this.pendingStudioApp = request;
+		}
+	}
+
+	pendingStudioApp: { name: string; preview: boolean } | null = null;
+
 	private async createFoundryProject(projectName: string, folder: TFolder | null, file: TFile | null): Promise<boolean> {
 		try {
 			// Collect initial configuration with project context (now async)
@@ -2022,6 +2125,7 @@ export default class FridayPlugin extends Plugin {
 		this.settings.mdfQuotaMaxCustomDomains = null;
 		this.settings.mdfQuotaFeatures = null;
 		this.settings.mdfAccountEmail = null;
+		this.settings.mdfAccountSignedOut = false;
 		this.foundryPublishService?.setKey?.('', 'guest');
 		this.cloudflareSession?.clear();
 		this.refreshSettingsUi();

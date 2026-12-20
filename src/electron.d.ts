@@ -24,6 +24,18 @@ interface ElectronDialog {
 
 interface ElectronRemote {
 	dialog: ElectronDialog;
+	BrowserWindow?: new (options: Record<string, unknown>) => {
+		loadURL: (url: string) => Promise<void>;
+		destroy: () => void;
+		isDestroyed?: () => boolean;
+		webContents: {
+			capturePage: () => Promise<{
+				isEmpty?: () => boolean;
+				toJPEG?: (quality: number) => Uint8Array;
+				toDataURL?: () => string;
+			}>;
+		};
+	};
 }
 
 interface ElectronBridge {

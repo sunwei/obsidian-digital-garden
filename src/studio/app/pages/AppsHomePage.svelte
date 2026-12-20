@@ -2,9 +2,11 @@
 	import { AppCard } from '@mdfriday/ui/app-card';
 	import { ProjectEmpty } from '@mdfriday/ui/project-empty';
 	import { Button } from '@mdfriday/ui/button';
-	import { Input } from '@mdfriday/ui/input';
+	import { ImageSearchDialog } from '@mdfriday/ui/image-search-dialog';
+	import { TFolder } from 'obsidian';
 	import type FridayPlugin from '../../../main';
 	import type { StudioAppItem } from '../adapters/projects';
+	import { listStudioFolders, type StudioFolderChoice } from '../adapters/folders';
 	import { studioT } from '../i18n';
 
 	interface Props {
@@ -12,10 +14,8 @@
 		i18nTick?: number;
 		apps: StudioAppItem[];
 		loading?: boolean;
-		onFavorite: (id: string) => void;
 		onOpen: (id: string) => void;
-		onNewVersion?: (id: string) => void;
-		onCreated?: (name: string) => void;
+		onCreated?: (name: string) => void | Promise<void>;
 	}
 
 	let {
@@ -23,37 +23,57 @@
 		i18nTick = 0,
 		apps,
 		loading = false,
-		onFavorite,
 		onOpen,
-		onNewVersion,
 		onCreated
 	}: Props = $props();
 
-	let creating = $state(false);
-	let createName = $state('');
+	let pickerOpen = $state(false);
+	let folders = $state<StudioFolderChoice[]>([]);
 	let createError = $state('');
 	let createBusy = $state(false);
 
-	async function createProject() {
+	function openPicker() {
+		folders = listStudioFolders(plugin);
+		createError = '';
+		pickerOpen = true;
+	}
+
+	async function createFromFolder(path: string) {
+		if (createBusy) return;
 		createError = '';
 		createBusy = true;
 		try {
-			const result = await plugin.createStudioProject(createName);
-			if (result.ok === false) {
-				createError =
-					result.error === 'need_name'
-						? t('apps_create_need_name')
-						: result.error === 'name_taken'
-							? t('apps_create_name_taken')
-							: t('apps_create_failed');
+			const target =
+				path === '/' ? plugin.app.vault.getRoot() : plugin.app.vault.getAbstractFileByPath(path);
+			if (!(target instanceof TFolder)) {
+				createError = t('apps_create_failed');
 				return;
 			}
-			createName = '';
-			creating = false;
-			onCreated?.(result.name);
-			onOpen(result.name);
+			const result = await plugin.ensureStudioAppForFolder(target);
+			if (!result.ok) {
+				createError = t('apps_create_failed');
+				return;
+			}
+			pickerOpen = false;
+			await onCreated?.(result.name);
 		} finally {
 			createBusy = false;
+		}
+	}
+
+	function visitSite(url: string) {
+		if (!url) return;
+		window.open(url, '_blank', 'noreferrer');
+	}
+
+	async function copyUrl(url: string): Promise<boolean> {
+		if (!url) return false;
+		try {
+			await navigator.clipboard.writeText(url);
+			return true;
+		} catch (error) {
+			console.log('[studio]', 'copy-url-failed', error);
+			return false;
 		}
 	}
 
@@ -69,34 +89,10 @@
 			<h1 id="apps-heading" class="apps__title">{t('apps_title')}</h1>
 			<p class="apps__desc">{t('apps_desc')}</p>
 		</div>
-		<Button size="lg" class="rounded-full px-4 font-semibold" onclick={() => (creating = true)}>
+		<Button size="lg" class="rounded-full px-4 font-semibold" onclick={openPicker}>
 			{t('apps_create')}
 		</Button>
 	</header>
-
-	{#if creating}
-		<form
-			class="apps__create"
-			onsubmit={(event) => {
-				event.preventDefault();
-				void createProject();
-			}}
-		>
-			<Input
-				value={createName}
-				placeholder={t('apps_create_ph')}
-				aria-label={t('apps_create')}
-				oninput={(event) => {
-					createName = (event.currentTarget as HTMLInputElement).value;
-				}}
-			/>
-			<Button type="submit" disabled={createBusy || !createName.trim()}>{t('apps_create_submit')}</Button>
-			<Button type="button" variant="ghost" onclick={() => (creating = false)}>{t('apps_create_cancel')}</Button>
-			{#if createError}
-				<p class="apps__status">{createError}</p>
-			{/if}
-		</form>
-	{/if}
 
 	{#if loading}
 		<p class="apps__status">{t('apps_loading')}</p>
@@ -108,31 +104,45 @@
 				<li>
 					<AppCard
 						name={app.name}
-						url={app.url}
+						url={app.path}
+						path={app.path}
+						siteUrl={app.siteUrl}
 						published={app.published}
 						previewSrc={app.previewSrc}
 						status={app.status}
-						favorited={app.favorited}
+						showFavorite={false}
 						href={`#/apps/${app.id}`}
-						newVersionHref={`#/apps/${app.id}/new-version`}
 						liveLabel={t('apps_live')}
 						localLabel={t('apps_local')}
-						newVersionLabel={t('apps_new_version')}
-						favoriteLabel={t('apps_favorite', { name: app.name })}
-						unfavoriteLabel={t('apps_unfavorite', { name: app.name })}
+						visitLabel={t('apps_visit')}
+						copyUrlLabel={t('apps_copy_url')}
+						copiedUrlLabel={t('apps_copied')}
 						openLabel={t('apps_open', { name: app.name })}
-						openUrlLabel={t('apps_open_url', { url: app.url })}
-						moreLabel={t('apps_more', { name: app.name })}
-						onFavorite={() => onFavorite(app.id)}
 						onOpen={() => onOpen(app.id)}
-						onNewVersion={() => onNewVersion?.(app.id)}
-						onMore={() => console.log('[studio]', 'app-more', app.id)}
+						onVisit={() => visitSite(app.siteUrl)}
+						onCopyUrl={() => void copyUrl(app.siteUrl)}
 					/>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 </section>
+
+<ImageSearchDialog
+	bind:open={pickerOpen}
+	title={t('apps_folder_title')}
+	description={t('apps_folder_desc')}
+	placeholder={t('apps_folder_ph')}
+	emptyText={t('apps_folder_empty')}
+	noMatchText={t('apps_folder_no_match')}
+	images={folders}
+	itemIcon="folder"
+	confirmLabel={t('apps_create_submit')}
+	cancelLabel={t('apps_create_cancel')}
+	confirmBusy={createBusy}
+	errorText={createError}
+	onConfirm={(item) => void createFromFolder(item.path)}
+/>
 
 <style>
 	.apps {
@@ -170,14 +180,6 @@
 		margin: 0;
 		color: var(--mdf-muted-foreground);
 		font-size: 0.9375rem;
-	}
-
-	.apps__create {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.65rem;
-		margin: 0 0 1.25rem;
 	}
 
 	.apps__grid {

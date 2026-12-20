@@ -607,9 +607,11 @@ export class ProjectServiceManager {
 		};
 	}
 
+	/** Sign out of the account UI. Keep the device MDF Key so projects stay reachable. */
 	async logoutCloudflareUser(): Promise<void> {
-		this.plugin.clearMdfKey('logout');
+		this.plugin.settings.mdfAccountSignedOut = true;
 		await this.plugin.saveSettings();
+		this.plugin.refreshSettingsUi();
 	}
 
 	/**

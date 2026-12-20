@@ -1,0 +1,69 @@
+# Navigation
+- id: nav.home
+  translation: "Home"
+- id: nav.back
+  translation: "Back"
+
+# Components
+- id: toc.title
+  translation: "On this page"
+- id: tags.title
+  translation: "Tags"
+- id: categories.title
+  translation: "Categories"
+- id: recent.title
+  translation: "Recent Notes"
+- id: page_title.home
+  translation: "Home"
+- id: explorer.title
+  translation: ""
+- id: explorer.toggle
+  translation: "Toggle navigation"
+
+# Metadata
+- id: meta.reading_time
+  translation: "min read"
+- id: meta.words
+  translation: "words"
+- id: meta.published
+  translation: "Published"
+- id: meta.modified
+  translation: "Last modified"
+
+# Search (Publish-like placeholder)
+- id: search.placeholder
+  translation: "Search page or heading..."
+- id: search.title
+  translation: "Search"
+
+# Graph View
+- id: graph.title
+  translation: "Interactive graph"
+- id: graph.globalLabel
+  translation: "Global Graph"
+
+# Backlinks
+- id: backlinks.title
+  translation: "Backlinks"
+- id: backlinks.noBacklinksFound
+  translation: "No backlinks found"
+
+# Folder/List page
+- id: list.itemsUnderFolder
+  translation: "item under this folder"
+- id: list.itemsUnderFolderPlural
+  translation: "items under this folder"
+
+# Taxonomy pages
+- id: taxonomy.itemsWithTag
+  translation: "{{ .count }} items tagged with #{{ .tag }}"
+- id: taxonomy.allTagsDescription
+  translation: "All tags used across the site"
+
+# Footer
+- id: footer.built_with
+  translation: "Built with"
+
+# Reader Mode
+- id: readermode.title
+  translation: "Reader Mode"

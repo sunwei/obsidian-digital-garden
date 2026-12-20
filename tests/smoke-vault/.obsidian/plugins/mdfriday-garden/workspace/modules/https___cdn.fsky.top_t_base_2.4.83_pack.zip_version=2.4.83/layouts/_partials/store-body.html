@@ -1,0 +1,14 @@
+{{- /* Shared store page body: glow → profile → products → optional user markdown. */ -}}
+{{- $stub := eq .Params.mdf_commerce_stub true -}}
+<div class="mdf-store-page">
+  <div class="mdf-store-glow" aria-hidden="true"></div>
+  <div class="mdf-store-stack">
+    {{- partial "store-profile.html" . -}}
+    {{- partial "store-products.html" . -}}
+    {{- if not $stub -}}
+    <div class="mdf-store-author">
+      {{- partial "encrypt-content.html" . -}}
+    </div>
+    {{- end -}}
+  </div>
+</div>

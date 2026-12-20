@@ -25,6 +25,61 @@ function hostFromUrl(url: string): string {
 	}
 }
 
+/** Absolute http(s) URL with a trailing slash on the origin. Empty when the value is not public. */
+export function toPublicSiteUrl(value: unknown): string {
+	if (typeof value !== 'string') return '';
+	const raw = value.trim();
+	if (!raw || raw.startsWith('/')) return '';
+	try {
+		const parsed = new URL(raw.includes('://') ? raw : `https://${raw}`);
+		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+		if (!parsed.hostname) return '';
+		if (!parsed.pathname || parsed.pathname === '/') return `${parsed.origin}/`;
+		return parsed.toString();
+	} catch {
+		return '';
+	}
+}
+
+function sameHost(url: string, origin: string): boolean {
+	try {
+		return new URL(url).host === new URL(origin).host;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Public URL for Visit / Copy.
+ * Custom hosting is stored on the binding (`publicBaseUrl`) and in config (`canonicalHost`).
+ * Hugo `baseURL` is `/` for custom domains, so it is not the public address.
+ */
+export function resolveStudioLiveUrl(input: {
+	hostingMode?: string;
+	siteId?: string;
+	bindingPublicBaseUrl?: string;
+	sharePublicBaseUrl: string;
+	config?: Record<string, unknown> | null;
+}): string {
+	const shareOrigin = computeCanonicalHost(input.sharePublicBaseUrl);
+	if (input.hostingMode === 'custom') {
+		const candidates = [
+			input.bindingPublicBaseUrl,
+			input.config?.canonicalHost,
+			input.config?.publicUrl,
+			input.config?.baseURL
+		];
+		for (const candidate of candidates) {
+			const url = toPublicSiteUrl(candidate);
+			if (url && !(shareOrigin && sameHost(url, shareOrigin))) return url;
+		}
+	}
+	if (input.siteId && shareOrigin) {
+		return `${shareOrigin}${computeShareBaseUrl(input.sharePublicBaseUrl, input.siteId)}`;
+	}
+	return '';
+}
+
 function normalizeLocalPreviewUrl(raw: string, port: number): string {
 	const fallback = `http://127.0.0.1:${port}/`;
 	if (!raw) return fallback;
@@ -79,20 +134,17 @@ export async function loadStudioProjectContext(
 				projectName
 			});
 			if (binding.success && binding.siteId) {
-				const publicBase = resolvePublicBaseUrl(plugin.settings);
-				const host = computeCanonicalHost(publicBase);
-				if (binding.hostingMode === 'custom') {
-					const config = await plugin.projectServiceManager?.getConfig(projectName);
-					const custom =
-						(typeof config?.publicUrl === 'string' && config.publicUrl) ||
-						(typeof config?.baseURL === 'string' && /^https?:\/\//i.test(config.baseURL)
-							? config.baseURL
-							: '');
-					liveUrl = custom || '';
-				}
-				if (!liveUrl && host) {
-					liveUrl = `${host}${computeShareBaseUrl(publicBase, binding.siteId)}`;
-				}
+				const config =
+					binding.hostingMode === 'custom'
+						? await plugin.projectServiceManager?.getConfig(projectName)
+						: null;
+				liveUrl = resolveStudioLiveUrl({
+					hostingMode: binding.hostingMode,
+					siteId: binding.siteId,
+					bindingPublicBaseUrl: binding.publicBaseUrl,
+					sharePublicBaseUrl: resolvePublicBaseUrl(plugin.settings),
+					config
+				});
 			}
 		} catch (error) {
 			console.log('[studio]', 'project-binding-failed', error);

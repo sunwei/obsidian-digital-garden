@@ -1,0 +1,21 @@
+{
+  "id": "clippings-mxv8qbws",
+  "name": "Clippings",
+  "type": "site",
+  "createdAt": 1797734544079,
+  "updatedAt": 1797734739519,
+  "workspaceId": "workspace-1794010692366-bfb665aeb",
+  "contentLinks": [
+    {
+      "sourcePath": "/Users/sunwei/github/sunwei/workspace/obsidian-digital-garden/tests/smoke-vault/Clippings",
+      "languageCode": "en",
+      "weight": 0
+    }
+  ],
+  "cloudflare": {
+    "cloudflareProjectId": "p_29a42231eff37b8b7d8a040e652b2fb9",
+    "hostingMode": "share",
+    "boundAt": 1797734544080,
+    "siteId": "Q18r98"
+  }
+}

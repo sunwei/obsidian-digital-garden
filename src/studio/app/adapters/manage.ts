@@ -1,7 +1,10 @@
 import type { ManageHubCard } from '@mdfriday/ui/manage-hub';
 import type FridayPlugin from '../../../main';
+import type { ProjectInfo } from '../../../services/project';
+import type { LocalProjectPathInfo } from '../../../services/project-path';
 import { studioT } from '../i18n';
 import { loadStudioProjectContext } from './project-run';
+import { vaultRelativeProjectPath } from './projects';
 import { countStudioResources } from './resources';
 import { countStudioAccessKeys } from './manage-access';
 import { countStudioStoreProducts } from './manage-store';
@@ -130,9 +133,9 @@ export async function loadStudioManageHub(
 		mgr ? mgr.getConfig(projectName) : Promise.resolve({} as Record<string, unknown>),
 		mgr ? mgr.getProjectInfo(projectName) : Promise.resolve(null)
 	]);
-	const folderPath = info?.path
-		? info.path.replace(/\\/g, '/').split('/').slice(-2).join('/')
-		: `workspace/${projectName}`;
+	const folderPath = info
+		? vaultRelativeProjectPath(plugin, info as ProjectInfo & LocalProjectPathInfo)
+		: projectName;
 	console.log('[studio]', 'manage-hub', projectName);
 	return {
 		name: projectName,
