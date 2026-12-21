@@ -29,7 +29,7 @@
 		type AccessResourceChoice,
 		type AccessViewTab
 	} from '@mdfriday/ui/access-shared';
-	import { loadAccessOverview } from '../adapters/access';
+	import { loadAccessOverview, loadCachedAccessOverview } from '../adapters/access';
 	import {
 		loadGrantEditor,
 		loadKeyEditor,
@@ -135,17 +135,26 @@
 	$effect(() => {
 		void i18nTick;
 		let cancelled = false;
+		let refreshed = false;
 		loading = true;
+		void loadCachedAccessOverview(plugin).then((overview) => {
+			if (cancelled || refreshed || !overview) return;
+			metrics = overview.metrics;
+			grants = overview.grants;
+			keys = overview.keys;
+			loading = false;
+		});
 		void loadAccessOverview(plugin)
 			.then((overview) => {
 				if (cancelled) return;
+				refreshed = true;
 				metrics = overview.metrics;
 				grants = overview.grants;
 				keys = overview.keys;
 			})
 			.catch((error) => {
 				console.log('[studio]', 'access-load-failed', error);
-				if (cancelled) return;
+				if (cancelled || refreshed) return;
 				metrics = [];
 				grants = [];
 				keys = [];

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { AudiencePerson } from '@mdfriday/ui/audience-person';
 	import type { AudiencePersonDetail } from '@mdfriday/ui/audience-shared';
-	import { loadAudiencePerson } from '../adapters/audience';
+	import { loadAudiencePerson, loadCachedAudiencePerson } from '../adapters/audience';
 	import type FridayPlugin from '../../../main';
 	import { studioT } from '../i18n';
 
@@ -25,12 +25,19 @@
 	$effect(() => {
 		const id = personId;
 		let cancelled = false;
+		let refreshed = false;
 		loading = true;
 		missing = false;
 		person = null;
+		void loadCachedAudiencePerson(plugin, id).then((cached) => {
+			if (cancelled || id !== personId || refreshed || !cached) return;
+			person = cached;
+			loading = false;
+		});
 		void loadAudiencePerson(plugin, id)
 			.then((next) => {
 				if (cancelled || id !== personId) return;
+				refreshed = true;
 				if (!next) {
 					missing = true;
 					return;
@@ -39,7 +46,7 @@
 			})
 			.catch((error) => {
 				console.log('[studio]', 'audience-person-failed', error);
-				if (!cancelled && id === personId) missing = true;
+				if (!cancelled && id === personId && !person) missing = true;
 			})
 			.finally(() => {
 				if (!cancelled && id === personId) loading = false;

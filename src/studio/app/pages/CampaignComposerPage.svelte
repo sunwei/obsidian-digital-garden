@@ -178,23 +178,34 @@
 		}
 	}
 
+	function applyOptions(next: CampaignComposerOptions) {
+		options = next;
+		if (!draft.senderDomainId && next.emailDomains[0]) {
+			draft = {
+				...draft,
+				senderDomainId: next.emailDomains[0].id,
+				senderLocalPart: draft.senderLocalPart || 'newsletter'
+			};
+		}
+		if (!draft.themeId && next.themes[0]) {
+			draft = { ...draft, themeId: next.themes[0].id };
+		}
+	}
+
 	$effect(() => {
 		let cancelled = false;
+		let refreshed = false;
 		loading = true;
+		void loadCampaignComposerOptions(plugin, { cachedOnly: true }).then((cached) => {
+			if (cancelled || refreshed || !cached) return;
+			applyOptions(cached);
+			loading = false;
+		});
 		void loadCampaignComposerOptions(plugin)
 			.then((next) => {
-				if (cancelled) return;
-				options = next;
-				if (!draft.senderDomainId && next.emailDomains[0]) {
-					draft = {
-						...draft,
-						senderDomainId: next.emailDomains[0].id,
-						senderLocalPart: draft.senderLocalPart || 'newsletter'
-					};
-				}
-				if (!draft.themeId && next.themes[0]) {
-					draft = { ...draft, themeId: next.themes[0].id };
-				}
+				if (cancelled || !next) return;
+				refreshed = true;
+				applyOptions(next);
 			})
 			.catch((err) => {
 				console.log('[studio]', 'campaign-composer-load-failed', err);
@@ -365,6 +376,7 @@
 	async function onEmailDomainReady(result: AddDomainResult) {
 		try {
 			const next = await loadCampaignComposerOptions(plugin);
+			if (!next) return;
 			options = next;
 			const host = result.hostname.trim().toLowerCase();
 			const match =

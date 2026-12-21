@@ -8,10 +8,12 @@
 	import type {
 		CampaignJobDetail,
 		CampaignMetric,
+		CampaignOverview,
 		CampaignRow
 	} from '@mdfriday/ui/campaigns-shared';
 	import {
 		getCampaignJob,
+		loadCachedCampaignOverview,
 		loadCampaignOverview,
 		subscribeCampaignJob
 	} from '../adapters/campaigns';
@@ -52,31 +54,57 @@
 		return t('campaigns_status_draft');
 	}
 
-	async function reload() {
-		loading = true;
-		try {
-			const overview = await loadCampaignOverview(plugin);
-			metrics = overview.metrics;
-			campaigns = overview.campaigns;
-		} catch (error) {
-			console.log('[studio]', 'campaigns-load-failed', error);
-			metrics = [];
-			campaigns = [];
-		} finally {
-			loading = false;
-		}
+	function apply(overview: CampaignOverview) {
+		metrics = overview.metrics;
+		campaigns = overview.campaigns;
 	}
 
 	$effect(() => {
 		void i18nTick;
-		void reload();
-		const timer = setInterval(() => {
-			void loadCampaignOverview(plugin).then((overview) => {
-				metrics = overview.metrics;
-				campaigns = overview.campaigns;
+		let cancelled = false;
+		let refreshed = false;
+		loading = true;
+		void loadCachedCampaignOverview(plugin).then((overview) => {
+			if (cancelled || refreshed || !overview) return;
+			apply(overview);
+			loading = false;
+		});
+		void loadCampaignOverview(plugin)
+			.then((overview) => {
+				if (cancelled) return;
+				refreshed = true;
+				apply(overview);
+			})
+			.catch((error) => {
+				console.log('[studio]', 'campaigns-load-failed', error);
+				if (cancelled || refreshed) return;
+				metrics = [];
+				campaigns = [];
+			})
+			.finally(() => {
+				if (!cancelled) loading = false;
 			});
-		}, 1200);
-		return () => clearInterval(timer);
+
+		// Refresh delivery progress only while a campaign is sending.
+		let refreshing = false;
+		const timer = setInterval(() => {
+			if (refreshing || !campaigns.some((campaign) => campaign.status === 'sending')) return;
+			refreshing = true;
+			void loadCampaignOverview(plugin, { force: true })
+				.then((overview) => {
+					if (!cancelled) apply(overview);
+				})
+				.catch((error) => {
+					console.log('[studio]', 'campaigns-refresh-failed', error);
+				})
+				.finally(() => {
+					refreshing = false;
+				});
+		}, 3000);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
 	});
 
 	function openSheet(jobId: string) {

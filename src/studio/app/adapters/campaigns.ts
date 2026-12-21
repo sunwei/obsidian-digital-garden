@@ -35,8 +35,8 @@ import {
 	publishNewsletterAssets
 } from '../../../newsletter/newsletter-service';
 import { slugifyNewsletterIssue } from '../../../newsletter/newsletter-core';
-import { asArray, asNumber, asString, formatDay, listStudioRemoteProjects, studioApi } from './studio-api';
-import { themeApiService } from '../../../theme/themeApiService';
+import { asNumber, asString, formatDay } from './studio-api';
+import { authToken, manageOperations, workspacePath } from './manage-data';
 
 const jobs = new Map<string, JobRecord>();
 const previewUrls = new Map<string, string>();
@@ -121,25 +121,20 @@ function deliveryFrom(row: Record<string, unknown> | { totalRecipients?: number;
 	};
 }
 
-async function newsletterProjectId(plugin: FridayPlugin): Promise<string | null> {
-	const svc = getNewsletterService(plugin);
-	if (!svc) return null;
-	const listed = await svc.listNewsletterProjects();
-	return listed.success && listed.data?.[0]?.id ? listed.data[0].id : null;
+function workspaceId(plugin: FridayPlugin): string | null {
+	return plugin.getWorkspaceId?.() ?? plugin.settings.workspaceId ?? null;
 }
 
-export async function loadCampaignOverview(plugin: FridayPlugin): Promise<CampaignOverview> {
-	const svc = getNewsletterService(plugin);
-	const projectId = await newsletterProjectId(plugin);
-	const rows = svc && projectId ? await svc.listCampaigns(projectId) : { success: false as const, data: [] };
-	const campaigns: CampaignRow[] = (rows.success && rows.data ? rows.data : []).map((row) => {
-		const status = mapStatus(row.status);
+function toCampaignOverview(plugin: FridayPlugin, source: Record<string, unknown>[]): CampaignOverview {
+	const campaigns: CampaignRow[] = source.map((row) => {
+		const status = mapStatus(asString(row.status));
 		return {
-			id: row.id,
-			name: row.subject,
+			id: asString(row.id),
+			name: asString(row.subject),
 			sourceLabel: studioT(plugin, 'campaigns_audience'),
-			sentAtLabel: formatDay(row.completedAt || row.queuedAt || row.createdAt) || studioT(plugin, 'campaigns_status_draft'),
-			recipientsCount: row.totalRecipients,
+			sentAtLabel:
+				formatDay(row.completedAt || row.queuedAt || row.createdAt) || studioT(plugin, 'campaigns_status_draft'),
+			recipientsCount: asNumber(row.totalRecipients),
 			status,
 			statusLabel: campaignStatusLabel(status, campaignStatusCopy(plugin)),
 			delivery: deliveryFrom(row as unknown as Record<string, unknown>)
@@ -182,38 +177,73 @@ export async function loadCampaignOverview(plugin: FridayPlugin): Promise<Campai
 	};
 }
 
-export async function loadCampaignComposerOptions(plugin?: FridayPlugin): Promise<CampaignComposerOptions> {
+/**
+ * Campaign list loaded through the core service and its workspace cache.
+ * `force` asks the remote service for the latest delivery progress while a campaign is sending.
+ */
+export async function loadCampaignOverview(
+	plugin: FridayPlugin,
+	options: { force?: boolean } = {}
+): Promise<CampaignOverview> {
+	const ops = manageOperations(plugin);
+	const list = ops
+		? await ops.listWorkspaceCampaigns(workspacePath(plugin), await authToken(plugin), {
+				force: options.force === true,
+				workspaceId: workspaceId(plugin)
+			})
+		: null;
+	return toCampaignOverview(plugin, list?.campaigns ?? []);
+}
+
+/** Campaign list already stored in the workspace cache. Null when nothing is cached. */
+export async function loadCachedCampaignOverview(plugin: FridayPlugin): Promise<CampaignOverview | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const list = await ops.listWorkspaceCampaigns(workspacePath(plugin), null, { cachedOnly: true });
+	return list ? toCampaignOverview(plugin, list.campaigns) : null;
+}
+
+export async function loadCampaignComposerOptions(
+	plugin?: FridayPlugin,
+	options: { cachedOnly?: boolean } = {}
+): Promise<CampaignComposerOptions | null> {
 	if (!plugin) return { forms: [], themes: [], files: [], senders: [], emailDomains: [] };
-	const projects = await listStudioRemoteProjects(plugin);
+	const ops = manageOperations(plugin);
+	const cachedOnly = options.cachedOnly === true;
+	const token = cachedOnly ? null : await authToken(plugin);
+	const path = workspacePath(plugin);
+	const [audiences, catalog, senders, emailDomains] = await Promise.all([
+		ops ? ops.listWorkspaceAudiences(path, token, { cachedOnly }) : [],
+		ops ? ops.listThemes(path, token, cachedOnly) : [],
+		listStudioSenders(plugin, { cachedOnly }),
+		listStudioEmailDomains(plugin, { cachedOnly })
+	]);
+	if (cachedOnly && audiences === null) return null;
 	const forms: CampaignComposerOptions['forms'] = [];
-	for (const project of projects) {
-		const [formsRes, subsRes] = await Promise.all([
-			studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(project.id)}/forms`),
-			studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(project.id)}/subscriptions`)
-		]);
-		const count = asArray(subsRes.json?.subscriptions).filter((row) => asString(row.status) === 'subscribed').length;
-		const rows = asArray(formsRes.json?.forms);
+	for (const project of audiences ?? []) {
+		const count = project.subscriberCount;
+		const rows = project.forms;
 		if (rows.length === 0) {
 			forms.push({
-				id: project.id,
-				title: project.name,
+				id: project.projectId,
+				title: project.projectName,
 				subscriberCount: count,
-				siteLabel: project.name
+				siteLabel: project.projectName
 			});
 			continue;
 		}
 		for (const row of rows) {
 			forms.push({
-				id: `${project.id}:${asString(row.id)}`,
-				title: asString(row.title) || project.name,
+				id: `${project.projectId}:${asString(row.id)}`,
+				title: asString(row.title) || project.projectName,
 				subscriberCount: count,
-				siteLabel: project.name
+				siteLabel: project.projectName
 			});
 		}
 	}
-	const catalog = await themeApiService.getAllThemes(plugin).catch(() => []);
 	const themes = (catalog ?? [])
-		.filter((entry) => /email|newsletter|essay/i.test(`${entry.slug} ${entry.name ?? ''}`))
+		.map((entry) => ({ slug: asString(entry.slug), name: asString(entry.name) }))
+		.filter((entry) => /email|newsletter|essay/i.test(`${entry.slug} ${entry.name}`))
 		.slice(0, 8)
 		.map((entry) => ({ id: entry.slug, label: entry.name || entry.slug }));
 	if (themes.length === 0) themes.push({ id: 'essay', label: studioT(plugin, 'campaigns_theme') });
@@ -222,8 +252,6 @@ export async function loadCampaignComposerOptions(plugin?: FridayPlugin): Promis
 		.filter((file) => !file.path.startsWith('_mdf_'))
 		.slice(0, 80)
 		.map((file) => ({ id: file.path, path: file.path, title: file.basename }));
-	const senders = await listStudioSenders(plugin);
-	const emailDomains = await listStudioEmailDomains(plugin);
 	return { forms, themes, files, senders, emailDomains };
 }
 
@@ -306,6 +334,7 @@ export async function runFakeEmailPreviewBuild(
 export async function fakeCampaignTestSend(draft: CampaignDraft, plugin?: FridayPlugin): Promise<void> {
 	if (!plugin) throw new Error('plugin required');
 	const options = await loadCampaignComposerOptions(plugin);
+	if (!options) throw new Error(studioT(plugin, 'campaigns_test_failed'));
 	const job = await prepareCampaign(plugin, draft, options);
 	const svc = getNewsletterService(plugin);
 	if (!svc) throw new Error(studioT(plugin, 'campaigns_test_failed'));
@@ -367,6 +396,7 @@ async function prepareCampaign(
 		throw new Error(created.error || studioT(plugin, 'campaigns_test_failed'));
 	}
 	campaignProject.set(created.data.campaign.id, project.projectId);
+	await manageOperations(plugin)?.invalidateWorkspaceCampaigns(workspacePath(plugin));
 	return {
 		projectId: project.projectId,
 		campaignId: created.data.campaign.id,
@@ -454,6 +484,7 @@ export function startCampaignSendJob(
 			if (!svc) throw new Error(studioT(plugin, 'campaigns_preview_failed'));
 			const sent = await svc.send(prepared.projectId, prepared.campaignId);
 			if (!sent.success) throw new Error(sent.error || studioT(plugin, 'campaigns_status_failed'));
+			await manageOperations(plugin)?.invalidateWorkspaceCampaigns(workspacePath(plugin));
 			jobs.delete(id);
 			job.id = prepared.campaignId;
 			job.projectId = prepared.projectId;
@@ -505,6 +536,7 @@ export async function registerSenderDomain(
 	if (!plugin) throw new Error('plugin required');
 	const records = await registerStudioDomain(plugin, hostname, { ...choice, purpose: 'email' });
 	lastEmailDomainId = '';
+	await manageOperations(plugin)?.invalidateEmailSenders(workspacePath(plugin));
 	const svc = getNewsletterService(plugin);
 	const listed = svc ? await svc.listDomains() : null;
 	const match = listed?.success ? listed.data?.find((row) => row.domain === hostname.trim().toLowerCase()) : undefined;
@@ -515,6 +547,7 @@ export async function registerSenderDomain(
 export async function verifySenderOwnership(plugin?: FridayPlugin): Promise<void> {
 	if (!plugin) throw new Error('plugin required');
 	await verifyStudioOwnership(plugin);
+	await manageOperations(plugin)?.invalidateEmailSenders(workspacePath(plugin));
 }
 
 export async function runSenderAutomaticSetup(
@@ -542,6 +575,7 @@ export async function runSenderAutomaticSetup(
 		},
 		handlers
 	);
+	await manageOperations(plugin)?.invalidateEmailSenders(workspacePath(plugin));
 }
 
 export async function addStudioSender(
@@ -564,6 +598,7 @@ export async function addStudioSender(
 		replyTo: sender.replyTo || null
 	});
 	if (!created.success || !created.data) return sender;
+	await manageOperations(plugin)?.invalidateEmailSenders(workspacePath(plugin));
 	return {
 		id: created.data.id,
 		fromEmail: created.data.fromEmail,
@@ -574,29 +609,39 @@ export async function addStudioSender(
 }
 
 export async function listStudioEmailDomains(
-	plugin?: FridayPlugin
+	plugin?: FridayPlugin,
+	options: { cachedOnly?: boolean } = {}
 ): Promise<CampaignEmailDomainOption[]> {
 	if (!plugin) return [];
-	const svc = getNewsletterService(plugin);
-	if (!svc) return [];
-	const domains = await svc.listDomains();
-	if (!domains.success || !domains.data) return [];
-	return domains.data
+	const ops = manageOperations(plugin);
+	if (!ops) return [];
+	const domains = await ops.listEmailDomains(
+		workspacePath(plugin),
+		options.cachedOnly ? null : await authToken(plugin),
+		{ cachedOnly: options.cachedOnly === true }
+	);
+	return domains
 		.filter((row) => row.verificationStatus === 'verified' || Boolean(row.verifiedAt))
-		.map((row) => ({ id: row.id, domain: row.domain }));
+		.map((row) => ({ id: asString(row.id), domain: asString(row.domain) }));
 }
 
-export async function listStudioSenders(plugin?: FridayPlugin): Promise<CampaignSenderOption[]> {
+export async function listStudioSenders(
+	plugin?: FridayPlugin,
+	options: { cachedOnly?: boolean } = {}
+): Promise<CampaignSenderOption[]> {
 	if (!plugin) return [];
-	const svc = getNewsletterService(plugin);
-	if (!svc) return [];
-	const [senders, domains] = await Promise.all([svc.listSenders(), svc.listDomains()]);
-	if (!senders.success || !senders.data) return [];
-	return senders.data.map((row) => ({
-		id: row.id,
-		fromEmail: row.fromEmail,
-		fromName: row.fromName,
-		replyTo: row.replyTo || '',
-		domainHost: domains.data?.find((d) => d.id === row.domainId)?.domain || ''
+	const ops = manageOperations(plugin);
+	if (!ops) return [];
+	const token = options.cachedOnly ? null : await authToken(plugin);
+	const [senders, domains] = await Promise.all([
+		ops.listEmailSenders(workspacePath(plugin), token, { cachedOnly: options.cachedOnly === true }),
+		ops.listEmailDomains(workspacePath(plugin), token, { cachedOnly: options.cachedOnly === true })
+	]);
+	return senders.map((row) => ({
+		id: asString(row.id),
+		fromEmail: asString(row.fromEmail),
+		fromName: asString(row.fromName),
+		replyTo: asString(row.replyTo),
+		domainHost: asString(domains.find((d) => d.id === row.domainId)?.domain)
 	}));
 }

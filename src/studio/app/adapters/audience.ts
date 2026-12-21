@@ -13,7 +13,6 @@ import {
 	asString,
 	formatDay,
 	moneyLabel,
-	studioApi,
 	studioError
 } from './studio-api';
 
@@ -35,9 +34,7 @@ function toRow(row: Record<string, unknown>): AudiencePersonRow {
 	};
 }
 
-export async function loadAudienceOverview(plugin: FridayPlugin): Promise<AudienceOverview> {
-	const ops = manageOperations(plugin);
-	const people = ops ? ((await ops.listPeople(workspacePath(plugin), await authToken(plugin))) ?? []) : [];
+function toOverview(plugin: FridayPlugin, people: Record<string, unknown>[]): AudienceOverview {
 	const subscribers = people.filter((p) => asNumber(p.subscriptionCount) > 0).length;
 	const customers = people.filter((p) => asNumber(p.orderCount) > 0).length;
 	return {
@@ -75,16 +72,30 @@ export async function loadAudienceOverview(plugin: FridayPlugin): Promise<Audien
 	};
 }
 
-export async function loadAudiencePerson(
+/** Audience across the account, loaded through the core service and its workspace cache. */
+export async function loadAudienceOverview(plugin: FridayPlugin): Promise<AudienceOverview> {
+	const ops = manageOperations(plugin);
+	const people = ops ? ((await ops.listPeople(workspacePath(plugin), await authToken(plugin))) ?? []) : [];
+	return toOverview(plugin, people);
+}
+
+/** Audience already stored in the workspace cache. Null when nothing is cached. */
+export async function loadCachedAudienceOverview(plugin: FridayPlugin): Promise<AudienceOverview | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const people = await ops.listPeople(workspacePath(plugin), null, true);
+	return people ? toOverview(plugin, people) : null;
+}
+
+function toPersonDetail(
 	plugin: FridayPlugin,
-	id: string
-): Promise<AudiencePersonDetail | null> {
-	const res = await studioApi(plugin, 'GET', `/v1/people/${encodeURIComponent(id)}`);
-	if (res.status !== 200 || !res.json) return null;
-	const person = (res.json.person ?? {}) as Record<string, unknown>;
-	const subscriptions = asArray(res.json.subscriptions);
-	const orders = asArray(res.json.orders);
-	const resources = asArray(res.json.resources);
+	id: string,
+	json: Record<string, unknown>
+): AudiencePersonDetail {
+	const person = (json.person ?? {}) as Record<string, unknown>;
+	const subscriptions = asArray(json.subscriptions);
+	const orders = asArray(json.orders);
+	const resources = asArray(json.resources);
 	return {
 		id: asString(person.id) || id,
 		name: asString(person.name) || undefined,
@@ -112,7 +123,41 @@ export async function loadAudiencePerson(
 	};
 }
 
-export async function loadAudiencePeople(plugin: FridayPlugin): Promise<AudiencePersonRow[]> {
+/** Person detail loaded through the core service and its workspace cache. */
+export async function loadAudiencePerson(
+	plugin: FridayPlugin,
+	id: string
+): Promise<AudiencePersonDetail | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const json = await ops.getPerson(workspacePath(plugin), id, await authToken(plugin));
+	return json ? toPersonDetail(plugin, id, json) : null;
+}
+
+/** Person detail already stored in the workspace cache. Null when nothing is cached. */
+export async function loadCachedAudiencePerson(
+	plugin: FridayPlugin,
+	id: string
+): Promise<AudiencePersonDetail | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const json = await ops.getPerson(workspacePath(plugin), id, null, { cachedOnly: true });
+	return json ? toPersonDetail(plugin, id, json) : null;
+}
+
+export async function loadAudiencePeople(plugin: FridayPlugin): Promise<AudiencePersonRow[]>;
+export async function loadAudiencePeople(
+	plugin: FridayPlugin,
+	options: { cachedOnly: true }
+): Promise<AudiencePersonRow[] | null>;
+export async function loadAudiencePeople(
+	plugin: FridayPlugin,
+	options: { cachedOnly?: boolean } = {}
+): Promise<AudiencePersonRow[] | null> {
+	if (options.cachedOnly) {
+		const overview = await loadCachedAudienceOverview(plugin);
+		return overview ? overview.people : null;
+	}
 	const overview = await loadAudienceOverview(plugin);
 	return overview.people;
 }

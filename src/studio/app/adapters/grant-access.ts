@@ -9,11 +9,11 @@ import type {
 	GrantAccessOptions,
 	GrantAccessResult
 } from '@mdfriday/ui/access-shared';
+import type { ManageAccessKeyItem } from '@mdfriday/ui/manage-access';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import { loadAudiencePeople } from './audience';
-import { loadStudioResources } from './resources';
-import { listStudioRemoteProjects } from './studio-api';
+import { authToken, manageOperations, workspacePath } from './manage-data';
 import {
 	createStudioAccessKey,
 	loadStudioAccessKeys,
@@ -21,38 +21,63 @@ import {
 } from './manage-access';
 
 async function firstProjectName(plugin: FridayPlugin): Promise<string | null> {
-	const projects = await listStudioRemoteProjects(plugin);
-	return projects[0]?.name ?? plugin.currentProjectName ?? null;
+	const ops = manageOperations(plugin);
+	const name = ops ? await ops.firstWorkspaceProject(workspacePath(plugin)) : null;
+	return name ?? plugin.currentProjectName ?? null;
 }
 
-async function allResources(plugin: FridayPlugin): Promise<AccessResourceChoice[]> {
-	const projects = await listStudioRemoteProjects(plugin);
-	const out: AccessResourceChoice[] = [];
-	const seen = new Set<string>();
-	for (const project of projects) {
-		const resources = await loadStudioResources(plugin, project.name);
-		for (const resource of resources) {
-			if (seen.has(resource.slug)) continue;
-			seen.add(resource.slug);
-			out.push({
-				id: resource.slug,
-				slug: resource.slug,
-				name: resource.name,
-				pageCount: resource.pageCount,
-				inProject: true
-			});
-		}
-	}
-	return out;
+/** Resources of every workspace project, read through the core workspace cache. */
+async function allResources(plugin: FridayPlugin, cachedOnly = false): Promise<AccessResourceChoice[] | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return [];
+	const resources = await ops.listWorkspaceResources(
+		workspacePath(plugin),
+		cachedOnly ? null : await authToken(plugin),
+		{ cachedOnly }
+	);
+	if (!resources) return null;
+	return resources.map((resource) => ({
+		id: resource.slug,
+		slug: resource.slug,
+		name: resource.name,
+		pageCount: resource.pageCount,
+		inProject: true
+	}));
 }
 
-export async function loadGrantAccessOptions(plugin?: FridayPlugin): Promise<GrantAccessOptions> {
+function peopleSuggestions(
+	people: Awaited<ReturnType<typeof loadAudiencePeople>>
+): AccessPersonSuggestion[] {
+	return people.map((p) => ({ id: p.id, email: p.email, name: p.name }));
+}
+
+export async function loadGrantAccessOptions(
+	plugin?: FridayPlugin,
+	options: { cachedOnly?: boolean } = {}
+): Promise<GrantAccessOptions | null> {
 	if (!plugin) return { people: [], resources: [] };
-	const [people, resources] = await Promise.all([loadAudiencePeople(plugin), allResources(plugin)]);
+	const cachedOnly = options.cachedOnly === true;
+	const [people, resources] = await Promise.all([
+		cachedOnly ? loadAudiencePeople(plugin, { cachedOnly: true }) : loadAudiencePeople(plugin),
+		allResources(plugin, cachedOnly)
+	]);
+	if (cachedOnly && (people === null || resources === null)) return null;
 	return {
-		people: people.map((p) => ({ id: p.id, email: p.email, name: p.name })),
-		resources
+		people: peopleSuggestions(people ?? []),
+		resources: resources ?? []
 	};
+}
+
+/** Keys of the project that owns `keyId`, and that project's name. */
+async function keysForAccessKey(
+	plugin: FridayPlugin,
+	keyId: string
+): Promise<{ projectName: string | null; keys: ManageAccessKeyItem[] }> {
+	const ops = manageOperations(plugin);
+	const owner = ops ? await ops.findAccessKeyProject(workspacePath(plugin), keyId, await authToken(plugin)) : null;
+	const projectName = owner?.projectName ?? (await firstProjectName(plugin));
+	const keys = projectName ? await loadStudioAccessKeys(plugin, projectName) : [];
+	return { projectName, keys };
 }
 
 export type GrantEditorBundle = {
@@ -65,12 +90,14 @@ export async function loadGrantEditor(
 	plugin: FridayPlugin,
 	grantId: string
 ): Promise<GrantEditorBundle> {
-	const projectName = await firstProjectName(plugin);
-	const keys = projectName ? await loadStudioAccessKeys(plugin, projectName) : [];
+	const [{ keys }, people, resources] = await Promise.all([
+		keysForAccessKey(plugin, grantId),
+		loadAudiencePeople(plugin),
+		allResources(plugin)
+	]);
 	const key = keys.find((k) => k.id === grantId);
-	const people = await loadAudiencePeople(plugin);
 	const email = key?.assignedEmail || key?.label || '';
-	const person = people.find((p) => p.email === email) ?? { id: `email:${email}`, email };
+	const person = (people ?? []).find((p) => p.email === email) ?? { id: `email:${email}`, email };
 	return {
 		person: { id: person.id, email: person.email, name: 'name' in person ? person.name : undefined },
 		keys: keys
@@ -82,7 +109,7 @@ export async function loadGrantEditor(
 				resourceIds: k.grantsSummary,
 				expiresAtLabel: k.expiresAtLabel || studioT(plugin, 'access_never')
 			})),
-		resources: await allResources(plugin)
+		resources: resources ?? []
 	};
 }
 
@@ -98,11 +125,13 @@ export async function loadKeyEditor(
 	plugin: FridayPlugin,
 	keyId: string
 ): Promise<KeyEditorBundle> {
-	const projectName = await firstProjectName(plugin);
-	const keys = projectName ? await loadStudioAccessKeys(plugin, projectName) : [];
+	const [{ keys }, people, resources] = await Promise.all([
+		keysForAccessKey(plugin, keyId),
+		loadAudiencePeople(plugin),
+		allResources(plugin)
+	]);
 	const key = keys.find((k) => k.id === keyId);
 	if (!key) throw new Error(studioT(plugin, 'access_key_missing'));
-	const people = await loadAudiencePeople(plugin);
 	return {
 		key: {
 			id: key.id,
@@ -113,8 +142,8 @@ export async function loadKeyEditor(
 		},
 		personEmail: key.assignedEmail ?? '',
 		personName: key.assignedName ?? '',
-		people: people.map((p) => ({ id: p.id, email: p.email, name: p.name })),
-		resources: await allResources(plugin)
+		people: peopleSuggestions(people ?? []),
+		resources: resources ?? []
 	};
 }
 
@@ -146,7 +175,12 @@ export async function saveAccessKeyEditor(
 	_mode: Exclude<AccessKeyEditorMode, 'create'>,
 	draft: AccessKeyEditorDraft
 ): Promise<SaveAccessKeyEditorResult> {
-	const projectName = await firstProjectName(plugin);
+	const ops = manageOperations(plugin);
+	const owner =
+		ops && draft.keyId
+			? await ops.findAccessKeyProject(workspacePath(plugin), draft.keyId, await authToken(plugin))
+			: null;
+	const projectName = owner?.projectName ?? (await firstProjectName(plugin));
 	if (!projectName) return { ok: false, message: studioT(plugin, 'project_unavailable') };
 	const saved = await saveStudioAccessKey(plugin, projectName, draft);
 	if (saved.ok === false) return saved;

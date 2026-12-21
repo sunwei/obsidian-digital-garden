@@ -3,7 +3,7 @@
 	import { SettingsSection } from '@mdfriday/ui/settings-section';
 	import { AudiencePeopleTable } from '@mdfriday/ui/audience-people-table';
 	import type { AudienceMetric, AudiencePersonRow } from '@mdfriday/ui/audience-shared';
-	import { loadAudienceOverview } from '../adapters/audience';
+	import { loadAudienceOverview, loadCachedAudienceOverview } from '../adapters/audience';
 	import type FridayPlugin from '../../../main';
 	import { studioT } from '../i18n';
 	import { audienceTagCopy } from '../copy';
@@ -27,16 +27,24 @@
 
 	$effect(() => {
 		let cancelled = false;
+		let refreshed = false;
 		loading = true;
+		void loadCachedAudienceOverview(plugin).then((overview) => {
+			if (cancelled || refreshed || !overview) return;
+			metrics = overview.metrics;
+			people = overview.people;
+			loading = false;
+		});
 		void loadAudienceOverview(plugin)
 			.then((overview) => {
 				if (cancelled) return;
+				refreshed = true;
 				metrics = overview.metrics;
 				people = overview.people;
 			})
 			.catch((error) => {
 				console.log('[studio]', 'audience-load-failed', error);
-				if (cancelled) return;
+				if (cancelled || refreshed) return;
 				metrics = [];
 				people = [];
 			})

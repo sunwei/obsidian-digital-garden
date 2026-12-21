@@ -38,9 +38,16 @@
 
 	$effect(() => {
 		let cancelled = false;
+		let refreshed = false;
+		void loadGrantAccessOptions(plugin, { cachedOnly: true }).then((options) => {
+			if (cancelled || refreshed || !options) return;
+			people = options.people;
+			resources = options.resources;
+		});
 		void loadGrantAccessOptions(plugin)
 			.then((options) => {
-				if (cancelled) return;
+				if (cancelled || !options) return;
+				refreshed = true;
 				people = options.people;
 				resources = options.resources;
 			})
