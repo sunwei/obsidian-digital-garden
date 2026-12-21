@@ -36,6 +36,7 @@
 			"@mdfriday/ui/publish-action-button": ["../ui/src/patterns/publish-action-button/index.ts"],
 			"@mdfriday/ui/agent-chrome-tabs": ["../ui/src/patterns/agent-chrome-tabs/index.ts"],
 			"@mdfriday/ui/manage-hub": ["../ui/src/patterns/manage-hub/index.ts"],
+			"@mdfriday/ui/project-management": ["../ui/src/patterns/project-management/index.ts"],
 			"@mdfriday/ui/manage-branding": ["../ui/src/patterns/manage-branding/index.ts"],
 			"@mdfriday/ui/manage-theme": ["../ui/src/patterns/manage-theme/index.ts"],
 			"@mdfriday/ui/manage-forms": ["../ui/src/patterns/manage-forms/index.ts"],

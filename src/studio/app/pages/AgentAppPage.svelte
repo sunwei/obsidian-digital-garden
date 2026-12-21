@@ -60,6 +60,9 @@
 		onUpgrade: () => void;
 		onUserSettings: () => void;
 		onAppearanceChange?: (value: ProfileAppearance) => void;
+		onToggleFavorite?: (name: string) => void;
+		onProjectDisabled?: () => void | Promise<void>;
+		onProjectDeleted?: () => void | Promise<void>;
 	}
 
 	let {
@@ -79,7 +82,10 @@
 		onLogout,
 		onUpgrade,
 		onUserSettings,
-		onAppearanceChange
+		onAppearanceChange,
+		onToggleFavorite,
+		onProjectDisabled,
+		onProjectDeleted
 	}: Props = $props();
 
 	let activitiesCollapsed = $state(false);
@@ -378,7 +384,11 @@
 				projectId={app.id}
 				projectName={app.name}
 				projects={apps.map((item) => ({ id: item.id, name: item.name }))}
-				showFavorite={false}
+				favorited={app.favorited}
+				showFavorite={true}
+				favoriteLabel={t('favorite_add')}
+				unfavoriteLabel={t('favorite_remove')}
+				onToggleFavorite={() => onToggleFavorite?.(app.id)}
 				switchLabel={t('switch_project')}
 				onSelect={onSelectProject}
 			/>
@@ -571,6 +581,15 @@
 					{plugin}
 					{i18nTick}
 					{app}
+					onDisabled={async () => {
+						liveUrl = '';
+						panelSource = 'preview';
+						await refreshDeployments(app.name, app.id);
+						await onProjectDisabled?.();
+					}}
+					onDeleted={async () => {
+						await onProjectDeleted?.();
+					}}
 					onClose={() => {
 						manageOpen = false;
 						managePage = 'hub';

@@ -2,6 +2,24 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Platform } from 'obsidian';
 import JSZip from 'jszip';
+import { isIgnoredName, resolveIgnoreFiles } from '@mdfriday/core';
+
+async function readIgnoreFiles(sourceDir: string): Promise<string[]> {
+	const candidates = [
+		path.join(sourceDir, 'config.json'),
+		path.join(sourceDir, '..', 'config.json'),
+	];
+	for (const configPath of candidates) {
+		try {
+			const parsed = JSON.parse(await fs.promises.readFile(configPath, 'utf8')) as Record<string, unknown>;
+			const key = Object.keys(parsed).find((candidate) => candidate.toLowerCase() === 'ignorefiles');
+			return resolveIgnoreFiles(key ? parsed[key] : undefined);
+		} catch {
+			// Try the next location, then use the domain config default.
+		}
+	}
+	return resolveIgnoreFiles(undefined);
+}
 
 /**
  * Resolve the directory to zip for export.
@@ -21,11 +39,15 @@ export async function resolveExportPublicDir(absPreviewDir: string): Promise<str
 
 export async function createZipFromDirectory(sourceDir: string): Promise<Uint8Array> {
 	const zip = new JSZip();
+	const ignoreFiles = await readIgnoreFiles(sourceDir);
 
 	const addDirectoryToZip = async (dirPath: string, zipFolder: JSZip) => {
 		const items = await fs.promises.readdir(dirPath, { withFileTypes: true });
 
 		for (const item of items) {
+			if (isIgnoredName(item.name, ignoreFiles)) {
+				continue;
+			}
 			const itemPath = path.join(dirPath, item.name);
 
 			if (item.isDirectory()) {

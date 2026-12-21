@@ -1,9 +1,9 @@
 import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
 import { remoteProjectContext } from '../../../services/remote-project-context';
-import { canUseCustomDomains } from '../../../settings/domains/domain-view';
 import { studioT } from '../i18n';
 import { loadStudioProjectContext } from './project-run';
+import { disableStudioProject } from './project-state';
 
 export type StudioDeployment = {
 	id: string;
@@ -112,6 +112,9 @@ export async function rollbackStudioDeployment(
 					: result.error || studioT(plugin, 'history_rollback_failed')
 		};
 	}
+	if (plugin.absWorkspacePath) {
+		await foundry.invalidateWorkspaceProjectStates(plugin.absWorkspacePath);
+	}
 	return { ok: true };
 }
 
@@ -124,35 +127,12 @@ export async function unpublishStudioDeployment(
 	const foundry = plugin.foundryPublishService;
 	const token = await authToken(plugin);
 	if (!foundry || !token) return { ok: false, error: studioT(plugin, 'history_unpublish_failed') };
-	const result = await foundry.unpublishProject(token, projectId);
-	if (!result.success) {
+	const result = await disableStudioProject(plugin, projectName);
+	if (!result.ok) {
 		return { ok: false, error: result.error || studioT(plugin, 'history_unpublish_failed') };
 	}
 
-	try {
-		const customDomains = plugin.foundryCustomDomainService;
-		if (customDomains && canUseCustomDomains(plugin)) {
-			plugin.syncCloudflareSession();
-			const bound = await customDomains.forProject(projectId);
-			const entries = bound.success && bound.data ? bound.data.domains : [];
-			for (const entry of entries) {
-				const detached = await customDomains.detach(entry.id);
-				if (!detached.success) {
-					console.warn('[studio] unpublish detach failed:', entry.hostname, detached.error);
-				}
-			}
-			if (entries.length) {
-				await foundry.markBindingShare({
-					workspacePath: plugin.absWorkspacePath,
-					projectName,
-					publicBaseUrl: plugin.settings.cloudflarePublicBaseUrl
-				});
-			}
-		}
-	} catch (error) {
-		console.warn('[studio] unpublish domain cleanup failed:', error);
-	}
-
+	void projectId;
 	remoteProjectContext.invalidate(projectName);
 	const manager = plugin.projectServiceManager;
 	if (manager) {

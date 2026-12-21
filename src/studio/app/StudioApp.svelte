@@ -23,6 +23,7 @@
 	import GrantAccessPage from './pages/GrantAccessPage.svelte';
 	import AgentAppPage from './pages/AgentAppPage.svelte';
 	import { listStudioApps, type StudioAppItem } from './adapters/projects';
+	import { setStudioProjectFavorite } from './adapters/project-state';
 	import { captureStudioSitePreview } from './adapters/capture-site-preview';
 	import { listStudioDomains } from './adapters/domains';
 	import { studioT } from './i18n';
@@ -160,20 +161,22 @@
 
 	async function refreshApps(options?: { silent?: boolean }) {
 		if (!options?.silent) appsLoading = true;
-		const next = await listStudioApps(plugin);
-		const prevById = new Map(apps.map((item) => [item.id, item]));
-		apps = next.map((item) => {
-			const prev = prevById.get(item.id);
-			if (!prev) return item;
-			const merged = {
-				...item,
-				favorited: prev.favorited,
-				previewSrc:
-					prev.previewSrc && prev.siteUrl === item.siteUrl ? prev.previewSrc : item.previewSrc
-			};
-			return sameApp(prev, merged) && prev.favorited === merged.favorited ? prev : merged;
-		});
+		const applyApps = (next: StudioAppItem[]) => {
+			const prevById = new Map(apps.map((item) => [item.id, item]));
+			apps = next.map((item) => {
+				const prev = prevById.get(item.id);
+				if (!prev) return item;
+				const merged = {
+					...item,
+					previewSrc:
+						prev.previewSrc && prev.siteUrl === item.siteUrl ? prev.previewSrc : item.previewSrc
+				};
+				return sameApp(prev, merged) && prev.favorited === merged.favorited ? prev : merged;
+			});
+		};
+		applyApps(await listStudioApps(plugin, { cachedOnly: true }));
 		appsLoading = false;
+		applyApps(await listStudioApps(plugin));
 		void fillAppPreviews();
 	}
 
@@ -311,6 +314,29 @@
 		activeAppId = id;
 	}
 
+	async function toggleFavorite(name: string) {
+		const current = apps.find((item) => item.id === name);
+		if (!current) return;
+		const next = !current.favorited;
+		apps = apps.map((item) => (item.id === name ? { ...item, favorited: next } : item));
+		const result = await setStudioProjectFavorite(plugin, name, next);
+		if (!result.ok) {
+			apps = apps.map((item) => (item.id === name ? { ...item, favorited: current.favorited } : item));
+			console.log('[studio]', 'favorite-failed', result.error);
+		}
+	}
+
+	async function projectDisabled() {
+		await refreshApps({ silent: true });
+	}
+
+	async function projectDeleted() {
+		activeAppId = null;
+		autoPreviewId = null;
+		nav = 'apps';
+		await refreshApps({ silent: true });
+	}
+
 	async function openCreatedApp(name: string) {
 		await openAppWithPreview({ name, preview: true });
 	}
@@ -357,6 +383,9 @@
 				nav = 'apps';
 			}}
 			onSelectProject={openApp}
+			onToggleFavorite={(name) => void toggleFavorite(name)}
+			onProjectDisabled={projectDisabled}
+			onProjectDeleted={projectDeleted}
 			onLogin={() => void handleLogin()}
 			onLogout={() => void handleLogout()}
 			onUpgrade={() => handleUpgrade()}
@@ -391,6 +420,7 @@
 					loading={appsLoading}
 					onOpen={openApp}
 					onCreated={openCreatedApp}
+					onToggleFavorite={(name) => void toggleFavorite(name)}
 				/>
 			{:else if nav === 'domains' && domainsView === 'add'}
 				<AddDomainPage

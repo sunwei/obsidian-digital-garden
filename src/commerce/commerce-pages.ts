@@ -4,6 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { isIgnoredName, resolveIgnoreFiles } from '@mdfriday/core';
 import {
 	COMMERCE_PAGE_SLUGS,
 	overlayStatePath,
@@ -55,6 +56,16 @@ function writeStubFiles(projectPath: string, slugs: CommercePageSlug[], locale?:
 	}
 }
 
+function readIgnoreFiles(projectPath: string): string[] {
+	try {
+		const parsed = JSON.parse(fs.readFileSync(path.join(projectPath, 'config.json'), 'utf8')) as Record<string, unknown>;
+		const key = Object.keys(parsed).find((candidate) => candidate.toLowerCase() === 'ignorefiles');
+		return resolveIgnoreFiles(key ? parsed[key] : undefined);
+	} catch {
+		return resolveIgnoreFiles(undefined);
+	}
+}
+
 function symlinkEntry(from: string, to: string): void {
 	try {
 		if (fs.existsSync(to) || fs.lstatSync(to).isSymbolicLink()) fs.rmSync(to, { recursive: true, force: true });
@@ -96,8 +107,10 @@ function materializeOverlay(contentDir: string, target: string, projectPath: str
 	} catch (e) {
 		console.warn('[commerce] cannot read vault content folder', e);
 	}
+	const ignoreFiles = readIgnoreFiles(projectPath);
 	for (const entry of entries) {
 		if (entry.name === '.' || entry.name === '..') continue;
+		if (isIgnoredName(entry.name, ignoreFiles)) continue;
 		symlinkEntry(path.join(target, entry.name), path.join(contentDir, entry.name));
 	}
 	applyStubsToContent(contentDir, projectPath, write, skip);
@@ -118,9 +131,10 @@ function refreshOverlay(contentDir: string, target: string, projectPath: string,
 	} catch {
 		current = [];
 	}
+	const ignoreFiles = readIgnoreFiles(projectPath);
 	for (const name of current) {
 		if (stubNames.has(name)) continue;
-		if (desired.has(name)) continue;
+		if (desired.has(name) && !isIgnoredName(name, ignoreFiles)) continue;
 		try {
 			const st = fs.lstatSync(path.join(contentDir, name));
 			if (st.isSymbolicLink()) fs.rmSync(path.join(contentDir, name), { force: true });
@@ -129,6 +143,7 @@ function refreshOverlay(contentDir: string, target: string, projectPath: string,
 		}
 	}
 	for (const name of desired) {
+		if (isIgnoredName(name, ignoreFiles)) continue;
 		const dest = path.join(contentDir, name);
 		if (fs.existsSync(dest) || (() => { try { fs.lstatSync(dest); return true; } catch { return false; } })()) {
 			continue;

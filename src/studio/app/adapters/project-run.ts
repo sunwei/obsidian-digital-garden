@@ -7,6 +7,7 @@ import {
 	computeShareBaseUrl
 } from '../../../services/publish-base-url';
 import type { ProgressUpdate, PublishProgressUpdate } from '../../../types/events';
+import { readCachedStudioProjectStates } from './project-state';
 
 export type StudioRunKind = 'preview' | 'publish';
 
@@ -133,7 +134,10 @@ export async function loadStudioProjectContext(
 				workspacePath: plugin.absWorkspacePath,
 				projectName
 			});
-			if (binding.success && binding.siteId) {
+			const states = await readCachedStudioProjectStates(plugin);
+			const state = states.find((item) => item.name === projectName);
+			const offline = Boolean(state?.disabled || state?.status === 'unpublished' || state?.status === 'deleted');
+			if (binding.success && binding.siteId && !offline) {
 				const config =
 					binding.hostingMode === 'custom'
 						? await plugin.projectServiceManager?.getConfig(projectName)

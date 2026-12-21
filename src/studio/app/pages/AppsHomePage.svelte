@@ -16,6 +16,7 @@
 		loading?: boolean;
 		onOpen: (id: string) => void;
 		onCreated?: (name: string) => void | Promise<void>;
+		onToggleFavorite?: (name: string) => void;
 	}
 
 	let {
@@ -24,7 +25,8 @@
 		apps,
 		loading = false,
 		onOpen,
-		onCreated
+		onCreated,
+		onToggleFavorite
 	}: Props = $props();
 
 	let pickerOpen = $state(false);
@@ -110,7 +112,11 @@
 						published={app.published}
 						previewSrc={app.previewSrc}
 						status={app.status}
-						showFavorite={false}
+						favorited={app.favorited}
+						showFavorite={true}
+						favoriteLabel={t('apps_favorite', { name: app.name })}
+						unfavoriteLabel={t('apps_unfavorite', { name: app.name })}
+						onFavorite={() => onToggleFavorite?.(app.id)}
 						href={`#/apps/${app.id}`}
 						liveLabel={t('apps_live')}
 						localLabel={t('apps_local')}

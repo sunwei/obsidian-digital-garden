@@ -8,6 +8,8 @@ import {
 } from '../../../services/project-path';
 import { studioT } from '../i18n';
 import { loadStudioProjectContext } from './project-run';
+import { loadStudioProjectStates, readCachedStudioProjectStates } from './project-state';
+import type { WorkspaceProjectState } from '@mdfriday/core';
 
 export type StudioAppItem = {
 	id: string;
@@ -48,7 +50,8 @@ export function vaultRelativeProjectPath(plugin: FridayPlugin, project: ListedPr
 export function mapProjectToApp(
 	plugin: FridayPlugin,
 	project: ListedProject,
-	siteUrl = ''
+	siteUrl = '',
+	state?: WorkspaceProjectState
 ): StudioAppItem {
 	const updated = project.updatedAt ?? project.createdAt;
 	const path = vaultRelativeProjectPath(plugin, project);
@@ -59,8 +62,8 @@ export function mapProjectToApp(
 		path,
 		siteUrl,
 		published: formatPublished(plugin, updated),
-		favorited: false,
-		status: siteUrl ? 'live' : 'local'
+		favorited: state?.favorite === true,
+		status: siteUrl && !state?.disabled && state?.status !== 'unpublished' ? 'live' : 'local'
 	};
 }
 
@@ -75,7 +78,10 @@ async function listedProject(
 	return info ? { ...project, ...info } : project;
 }
 
-export async function listStudioApps(plugin: FridayPlugin): Promise<StudioAppItem[]> {
+export async function listStudioApps(
+	plugin: FridayPlugin,
+	options: { cachedOnly?: boolean } = {}
+): Promise<StudioAppItem[]> {
 	try {
 		const manager = plugin.projectServiceManager;
 		if (!manager) {
@@ -85,13 +91,24 @@ export async function listStudioApps(plugin: FridayPlugin): Promise<StudioAppIte
 		const projects = (await manager.listProjects()) as ListedProject[];
 		const visible = projects.filter((p) => p.name && !p.name.startsWith(HIDDEN_PREFIX));
 		console.log('[studio]', 'list-projects', visible.length);
+		const states = options.cachedOnly
+			? await readCachedStudioProjectStates(plugin)
+			: await loadStudioProjectStates(plugin);
+		const stateByName = new Map(states.map((state) => [state.name, state]));
 		const previousProject = plugin.currentProjectName;
 		try {
+			const latest = options.cachedOnly
+				? visible
+				: ((await manager.listProjects()) as ListedProject[]).filter(
+						(p) => p.name && !p.name.startsWith(HIDDEN_PREFIX)
+					);
 			return await Promise.all(
-				visible.map(async (project) => {
+				latest.map(async (project) => {
 					const info = await listedProject(plugin, project);
+					const state = stateByName.get(project.name);
 					const ctx = await loadStudioProjectContext(plugin, project.name);
-					return mapProjectToApp(plugin, info, ctx.liveUrl);
+					const liveUrl = state?.disabled || state?.status === 'unpublished' || state?.status === 'deleted' ? '' : ctx.liveUrl;
+					return mapProjectToApp(plugin, info, liveUrl, state);
 				})
 			);
 		} finally {

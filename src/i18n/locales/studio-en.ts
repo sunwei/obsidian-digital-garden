@@ -566,6 +566,22 @@ export const studioEn: Record<string, string> = {
 	manage_live: 'Live',
 	manage_not_published: 'Not published yet',
 	manage_loading: 'Loading…',
+	project_manage_title: 'Disable or delete',
+	project_disable_title: 'Disable {{name}}',
+	project_disable_desc: 'Takes it offline without deleting anything. Publish it again any time.',
+	project_disable: 'Disable',
+	project_delete_title: 'Delete {{name}}',
+	project_delete_desc:
+		'Removes the app, its versions, history, and data. Its address stops working. This can’t be undone.',
+	project_delete: 'Delete app',
+	project_disable_dialog_title: 'Disable {{name}}',
+	project_disable_dialog_desc: 'The live version will be taken offline. Enter the project name to confirm.',
+	project_delete_dialog_title: 'Delete {{name}}',
+	project_delete_dialog_desc:
+		'The project will be deleted online and from the local workspace. Enter the project name to confirm.',
+	project_confirm_name: 'Project name',
+	project_cancel: 'Cancel',
+	project_action_failed: 'The operation failed. Please try again.',
 
 	manage_branding: 'Branding',
 	manage_branding_desc: 'Title, logo, favicon, navigation links, and custom domain',

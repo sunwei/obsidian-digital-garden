@@ -26,6 +26,7 @@ coverage
 .nyc_output
 
 # --- Smoke vault: track structure; ignore secrets & runtime ---
+tests/smoke-vault/.obsidian/
 tests/smoke-vault/.obsidian/workspace.json
 tests/smoke-vault/.obsidian/workspace-mobile.json
 tests/smoke-vault/.obsidian/workspaces.json
