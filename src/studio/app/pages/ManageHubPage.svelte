@@ -51,7 +51,9 @@
 		confirmPrompt: t('project_confirm_name'),
 		cancel: t('project_cancel'),
 		confirmDisable: t('project_disable'),
-		confirmDelete: t('project_delete')
+		confirmDelete: t('project_delete'),
+		disabling: t('project_disabling'),
+		deleting: t('project_deleting')
 	});
 
 	$effect(() => {

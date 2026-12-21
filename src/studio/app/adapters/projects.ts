@@ -63,7 +63,7 @@ export function mapProjectToApp(
 		siteUrl,
 		published: formatPublished(plugin, updated),
 		favorited: state?.favorite === true,
-		status: siteUrl && !state?.disabled && state?.status !== 'unpublished' ? 'live' : 'local'
+		status: siteUrl && state?.published && state.status === 'published' && !state.disabled ? 'live' : 'local'
 	};
 }
 
@@ -107,7 +107,8 @@ export async function listStudioApps(
 					const info = await listedProject(plugin, project);
 					const state = stateByName.get(project.name);
 					const ctx = await loadStudioProjectContext(plugin, project.name);
-					const liveUrl = state?.disabled || state?.status === 'unpublished' || state?.status === 'deleted' ? '' : ctx.liveUrl;
+					const liveUrl =
+						state?.published && state.status === 'published' && !state.disabled ? ctx.liveUrl : '';
 					return mapProjectToApp(plugin, info, liveUrl, state);
 				})
 			);

@@ -573,6 +573,8 @@ export const studioZhCn: Record<string, string> = {
 	project_confirm_name: '项目名称',
 	project_cancel: '取消',
 	project_action_failed: '操作失败，请重试。',
+	project_disabling: '停用中…',
+	project_deleting: '删除中…',
 
 	manage_branding: '品牌',
 	manage_branding_desc: '标题、标志、站点图标、导航链接与自定义域名',

@@ -7,7 +7,7 @@ import {
 	computeShareBaseUrl
 } from '../../../services/publish-base-url';
 import type { ProgressUpdate, PublishProgressUpdate } from '../../../types/events';
-import { readCachedStudioProjectStates } from './project-state';
+import { loadStudioProjectStates } from './project-state';
 
 export type StudioRunKind = 'preview' | 'publish';
 
@@ -134,10 +134,12 @@ export async function loadStudioProjectContext(
 				workspacePath: plugin.absWorkspacePath,
 				projectName
 			});
-			const states = await readCachedStudioProjectStates(plugin);
+			const states = await loadStudioProjectStates(plugin);
 			const state = states.find((item) => item.name === projectName);
-			const offline = Boolean(state?.disabled || state?.status === 'unpublished' || state?.status === 'deleted');
-			if (binding.success && binding.siteId && !offline) {
+			// A siteId is assigned when the remote project is registered, including drafts.
+			// Only a remotely published project has a live public address.
+			const published = Boolean(state?.published && state.status === 'published' && !state.disabled);
+			if (binding.success && binding.siteId && published) {
 				const config =
 					binding.hostingMode === 'custom'
 						? await plugin.projectServiceManager?.getConfig(projectName)
@@ -161,10 +163,26 @@ export async function loadStudioProjectContext(
 	};
 }
 
+/** Starts a preview session for the project page that is currently open. */
+export function beginStudioPreviewSession(plugin: FridayPlugin): number | undefined {
+	return plugin.projectServiceManager?.beginPreviewSession();
+}
+
+/** Stops the preview owned by this session. A newer project session is left running. */
+export async function stopStudioPreviewSession(
+	plugin: FridayPlugin,
+	projectName: string,
+	previewSession: number | undefined
+): Promise<void> {
+	if (previewSession === undefined) return;
+	await plugin.projectServiceManager?.stopPreview(projectName, previewSession);
+}
+
 export async function runStudioPreview(
 	plugin: FridayPlugin,
 	projectName: string,
-	onProgress: (percentage: number, message?: string) => void
+	onProgress: (percentage: number, message?: string) => void,
+	previewSession?: number
 ): Promise<{ url: string }> {
 	const mgr = plugin.projectServiceManager;
 	if (!mgr) throw new Error(studioT(plugin, 'project_unavailable'));
@@ -172,6 +190,7 @@ export async function runStudioPreview(
 	await mgr.ensureMdfKey();
 	const result = await mgr.startPreview(projectName, {
 		port: 0,
+		...(previewSession !== undefined ? { previewSession } : {}),
 		onProgress: (progress) => {
 			onProgress(progress.percentage ?? 0, progress.message);
 		}

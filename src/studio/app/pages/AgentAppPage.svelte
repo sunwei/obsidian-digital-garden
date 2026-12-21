@@ -27,9 +27,11 @@
 	import { studioT } from '../i18n';
 	import { deployPreviewPanelCopy, workspaceSplitCopy } from '../copy';
 	import {
+		beginStudioPreviewSession,
 		loadStudioProjectContext,
 		noticeStudioError,
 		runStudioPreview,
+		stopStudioPreviewSession,
 		runStudioPublish,
 		type StudioRunKind
 	} from '../adapters/project-run';
@@ -101,6 +103,7 @@
 	let previewError = $state('');
 	let publishError = $state('');
 	let previewUrl = $state('');
+	let previewSession: number | undefined;
 	let liveUrl = $state('');
 	let panelSource = $state<'preview' | 'live'>('preview');
 	let deployments = $state<StudioDeployment[]>([]);
@@ -204,6 +207,8 @@
 		const name = appName;
 		void autoPreview;
 		let cancelled = false;
+		previewSession = beginStudioPreviewSession(plugin);
+		const session = previewSession;
 		running = null;
 		previewError = '';
 		publishError = '';
@@ -231,6 +236,8 @@
 		});
 		return () => {
 			cancelled = true;
+			// Leaving this project, or switching to another project, stops its preview and file watcher.
+			void stopStudioPreviewSession(plugin, name, session);
 		};
 	});
 
@@ -335,7 +342,7 @@
 				const result = await runStudioPreview(plugin, name, (pct, message) => {
 					progress = pct;
 					progressMessage = message || '';
-				});
+				}, previewSession);
 				if (id !== appId) return;
 				previewUrl = result.url;
 				panelSource = 'preview';
@@ -352,6 +359,7 @@
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
+			if (message === 'Preview cancelled because another project is open' || id !== appId) return;
 			if (kind === 'preview') previewError = message;
 			else publishError = message;
 			noticeStudioError(plugin, kind === 'preview' ? t('preview') : t('publish'), error);

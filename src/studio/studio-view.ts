@@ -42,5 +42,6 @@ export class StudioView extends ItemView {
 			void unmount(this.appMount);
 			this.appMount = null;
 		}
+		await this.plugin.projectServiceManager?.stopPreview('');
 	}
 }

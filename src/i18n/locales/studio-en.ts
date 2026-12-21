@@ -582,6 +582,8 @@ export const studioEn: Record<string, string> = {
 	project_confirm_name: 'Project name',
 	project_cancel: 'Cancel',
 	project_action_failed: 'The operation failed. Please try again.',
+	project_disabling: 'Disabling…',
+	project_deleting: 'Deleting…',
 
 	manage_branding: 'Branding',
 	manage_branding_desc: 'Title, logo, favicon, navigation links, and custom domain',

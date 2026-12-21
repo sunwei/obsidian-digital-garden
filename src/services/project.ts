@@ -1210,6 +1210,24 @@ export class ProjectServiceManager {
 		}
 	}
 
+	private previewLifecycle: Promise<unknown> = Promise.resolve();
+	private previewSession = 0;
+
+	/** Marks the project page that currently owns the local preview. */
+	beginPreviewSession(): number {
+		this.previewSession += 1;
+		return this.previewSession;
+	}
+
+	private enqueuePreviewLifecycle<T>(operation: () => Promise<T>): Promise<T> {
+		const run = this.previewLifecycle.then(operation, operation);
+		this.previewLifecycle = run.then(
+			() => undefined,
+			() => undefined
+		);
+		return run;
+	}
+
 	/**
 	 * 启动预览服务器
 	 */
@@ -1219,6 +1237,46 @@ export class ProjectServiceManager {
 			port: number;
 			renderer?: unknown;
 			onProgress?: (progress: ProgressUpdate) => void;
+			previewSession?: number;
+			publishConfig?: {
+				method?: 'cloudflare';
+				config?: unknown;
+				delay?: number;
+			};
+		}
+	): Promise<PreviewResult> {
+		const requestedSession = options.previewSession;
+		if (requestedSession === undefined) {
+			this.previewSession += 1;
+		}
+		const session = requestedSession ?? this.previewSession;
+
+		return this.enqueuePreviewLifecycle(async () => {
+			if (session !== this.previewSession) {
+				return {
+					success: false,
+					error: 'Preview cancelled because another project is open',
+				};
+			}
+			const result = await this.startPreviewExclusive(projectName, options);
+			if (session !== this.previewSession) {
+				await this.plugin.foundryServeService?.stopServer();
+				return {
+					success: false,
+					error: 'Preview cancelled because another project is open',
+				};
+			}
+			return result;
+		});
+	}
+
+	private async startPreviewExclusive(
+		projectName: string,
+		options: {
+			port: number;
+			renderer?: unknown;
+			onProgress?: (progress: ProgressUpdate) => void;
+			previewSession?: number;
 			publishConfig?: {
 				method?: 'cloudflare';
 				config?: unknown;
@@ -1335,13 +1393,20 @@ export class ProjectServiceManager {
 	/**
 	 * 停止预览服务器
 	 */
-	async stopPreview(projectName: string): Promise<boolean> {
-		try {
-			return await this.plugin.foundryServeService.stopServer();
-		} catch (error) {
-			console.error('[ProjectServiceManager] Error stopping preview:', error);
-			return false;
+	async stopPreview(projectName: string, previewSession?: number): Promise<boolean> {
+		if (previewSession !== undefined && previewSession !== this.previewSession) {
+			return true;
 		}
+		// Invalidate preview starts that belong to the project being left.
+		this.previewSession += 1;
+		return this.enqueuePreviewLifecycle(async () => {
+			try {
+				return await this.plugin.foundryServeService.stopServer();
+			} catch (error) {
+				console.error('[ProjectServiceManager] Error stopping preview:', error);
+				return false;
+			}
+		});
 	}
 
 	// ==================== 发布 ====================
