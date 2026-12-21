@@ -7,7 +7,7 @@ import {
 	computeShareBaseUrl
 } from '../../../services/publish-base-url';
 import type { ProgressUpdate, PublishProgressUpdate } from '../../../types/events';
-import { loadStudioProjectStates } from './project-state';
+import { loadStudioProjectStates, readCachedStudioProjectStates } from './project-state';
 
 export type StudioRunKind = 'preview' | 'publish';
 
@@ -123,7 +123,8 @@ export function mapPublishProgress(
 
 export async function loadStudioProjectContext(
 	plugin: FridayPlugin,
-	projectName: string
+	projectName: string,
+	options: { cachedOnly?: boolean } = {}
 ): Promise<StudioProjectContext> {
 	plugin.currentProjectName = projectName;
 	const foundry = plugin.foundryPublishService;
@@ -134,7 +135,9 @@ export async function loadStudioProjectContext(
 				workspacePath: plugin.absWorkspacePath,
 				projectName
 			});
-			const states = await loadStudioProjectStates(plugin);
+			const states = options.cachedOnly
+				? await readCachedStudioProjectStates(plugin)
+				: await loadStudioProjectStates(plugin);
 			const state = states.find((item) => item.name === projectName);
 			// A siteId is assigned when the remote project is registered, including drafts.
 			// Only a remotely published project has a live public address.

@@ -4,7 +4,7 @@
 	import { Notice } from 'obsidian';
 	import type FridayPlugin from '../../../main';
 	import type { StudioAppItem } from '../adapters/projects';
-	import { loadStudioForms, saveStudioForm } from '../adapters/forms';
+	import { loadCachedStudioForms, loadStudioForms, saveStudioForm } from '../adapters/forms';
 	import { studioT } from '../i18n';
 	import { manageFormsCopy } from '../copy';
 
@@ -39,9 +39,16 @@
 		const projectName = appName;
 		let cancelled = false;
 		loading = true;
+		let refreshed = false;
+		void loadCachedStudioForms(plugin, projectName).then((items) => {
+			if (cancelled || id !== appId || refreshed || !items) return;
+			forms = items;
+			loading = false;
+		});
 		void loadStudioForms(plugin, projectName)
 			.then((items) => {
 				if (cancelled || id !== appId) return;
+				refreshed = true;
 				forms = items;
 			})
 			.catch((error) => {

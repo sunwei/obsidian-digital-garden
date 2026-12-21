@@ -39,12 +39,23 @@ function formatPublished(plugin: FridayPlugin, value?: number | string): string 
 	});
 }
 
+/** Display form of a vault-relative path: starts with "/", and the vault root is "/". */
+export function formatVaultPath(path: string | null | undefined): string {
+	const trimmed = (path ?? '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '').replace(/\/+$/, '');
+	return trimmed ? `/${trimmed}` : '/';
+}
+
 export function vaultRelativeProjectPath(plugin: FridayPlugin, project: ListedProject): string {
-	return (
+	const source = project.fileLink?.sourcePath || project.contentLinks?.[0]?.sourcePath;
+	const base = plugin.vaultBasePath?.replace(/\\/g, '/').replace(/\/+$/, '');
+	if (source && base && source.replace(/\\/g, '/').replace(/\/+$/, '') === base) {
+		return '/';
+	}
+	const relative =
 		projectPrimaryVaultPath(plugin, project) ||
-		toVaultRelativePath(plugin, project.path) ||
-		project.name
-	);
+		toVaultRelativePath(plugin, project.path);
+	if (relative) return formatVaultPath(relative);
+	return formatVaultPath(project.name);
 }
 
 export function mapProjectToApp(

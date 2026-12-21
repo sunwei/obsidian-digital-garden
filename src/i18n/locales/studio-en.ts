@@ -649,6 +649,8 @@ export const studioEn: Record<string, string> = {
 	manage_forms_create_desc: 'Set the form copy, page range, and where it appears.',
 	manage_forms_pages_ph: 'One page path per line',
 	manage_forms_create: 'Create form',
+	manage_forms_default_title: 'Subscribe to updates',
+	manage_forms_default_description: 'Get new posts by email.',
 	manage_saving: 'Saving…',
 	manage_resources: 'Resources',
 	manage_resources_desc: 'Named access groups for protected pages and products',

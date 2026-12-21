@@ -1,10 +1,9 @@
 /**
  * Access keys + scope catalog — Advanced panel + in-plugin key lifecycle Modal.
  */
-import { Notice, requestUrl } from 'obsidian';
+import { Notice } from 'obsidian';
 import type FridayPlugin from '../main';
-import { withMdfridayClientHeader } from '../mdfriday-client';
-import { resolveApiBaseUrl, resolveSiteBaseUrl } from '../cloudflare-env';
+import { resolveSiteBaseUrl } from '../cloudflare-env';
 import { resolveRemoteProjectId } from '../services/remote-project-context';
 
 export type AccessKeyStatus = {
@@ -49,10 +48,6 @@ export type AccessKeyCreateResult = {
 	secretGrouped?: string;
 	shareLink?: string;
 };
-
-function apiBase(plugin: FridayPlugin): string {
-	return resolveApiBaseUrl(plugin.settings);
-}
 
 async function userToken(plugin: FridayPlugin): Promise<{ token: string; kind: 'user' | 'guest' } | null> {
 	const mgr = plugin.projectServiceManager;
@@ -118,28 +113,9 @@ async function apiJson(
 	pathName: string,
 	body?: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> | null }> {
-	const url = `${apiBase(plugin)}${pathName}`;
-	const headers: Record<string, string> = withMdfridayClientHeader(url, {
-		Authorization: `Bearer ${token}`,
-		Accept: 'application/json',
-	});
-	if (body !== undefined) headers['Content-Type'] = 'application/json';
-	const res = await requestUrl({
-		url,
-		method,
-		headers,
-		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-		throw: false,
-	});
-	let json: Record<string, unknown> | null = null;
-	try {
-		json = (typeof res.json === 'object' && res.json ? res.json : JSON.parse(res.text || 'null')) as
-			| Record<string, unknown>
-			| null;
-	} catch {
-		json = null;
-	}
-	return { status: res.status, json };
+	const service = plugin.foundryPublishService;
+	if (!service || !plugin.absWorkspacePath) return { status: 503, json: null };
+	return service.requestWorkspaceControlPlane(plugin.absWorkspacePath, token, method, pathName, body);
 }
 
 export function dashboardAccessUrl(plugin: FridayPlugin, projectId: string | null): string {

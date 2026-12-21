@@ -32,7 +32,16 @@ export function canUseCommerce(plugin: FridayPlugin): boolean {
 }
 
 /** Tell open UIs (settings tab, sidebar picker) that domains / selection changed. */
-export function notifyDomainsChanged(plugin: FridayPlugin): void {
+export function notifyDomainsChanged(plugin: FridayPlugin, options: { listChanged?: boolean } = {}): void {
+	const service = plugin.foundryPublishService;
+	if (
+		options.listChanged !== false &&
+		service &&
+		plugin.absWorkspacePath &&
+		typeof service.workspaceManageOperations === 'function'
+	) {
+		void service.workspaceManageOperations().invalidateDomains(plugin.absWorkspacePath).catch(() => undefined);
+	}
 	plugin.app.workspace.trigger('friday:domains-changed');
 }
 

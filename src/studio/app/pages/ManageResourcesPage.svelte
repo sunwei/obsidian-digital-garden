@@ -8,7 +8,7 @@
 	import { Notice } from 'obsidian';
 	import type FridayPlugin from '../../../main';
 	import type { StudioAppItem } from '../adapters/projects';
-	import { loadStudioResources, saveStudioResource } from '../adapters/resources';
+	import { loadCachedStudioResources, loadStudioResources, saveStudioResource } from '../adapters/resources';
 	import { studioT } from '../i18n';
 	import { manageResourcesCopy } from '../copy';
 
@@ -45,9 +45,16 @@
 		let cancelled = false;
 		loading = true;
 		error = '';
+		let refreshed = false;
+		void loadCachedStudioResources(plugin, projectName).then((items) => {
+			if (cancelled || id !== appId || refreshed || !items) return;
+			resources = items;
+			loading = false;
+		});
 		void loadStudioResources(plugin, projectName)
 			.then((items) => {
 				if (cancelled || id !== appId) return;
+				refreshed = true;
 				resources = items;
 			})
 			.catch((err) => {

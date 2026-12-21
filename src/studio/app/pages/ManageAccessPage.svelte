@@ -18,6 +18,7 @@
 	import {
 		createStudioAccessKey,
 		loadStudioAccessEditorOptions,
+		loadCachedStudioAccessKeys,
 		loadStudioAccessKeys,
 		saveStudioAccessKey
 	} from '../adapters/manage-access';
@@ -76,12 +77,19 @@
 		loading = true;
 		error = '';
 		result = null;
+		let refreshed = false;
+		void loadCachedStudioAccessKeys(plugin, projectName).then((items) => {
+			if (cancelled || id !== appId || refreshed || !items) return;
+			keys = items;
+			loading = false;
+		});
 		void Promise.all([
 			loadStudioAccessKeys(plugin, projectName),
 			loadStudioAccessEditorOptions(plugin, projectName)
 		])
 			.then(([nextKeys, options]) => {
 				if (cancelled || id !== appId) return;
+				refreshed = true;
 				keys = nextKeys;
 				resources = options.resources;
 				people = options.people;

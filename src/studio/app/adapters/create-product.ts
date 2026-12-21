@@ -1,4 +1,3 @@
-import { requestUrl } from 'obsidian';
 import type {
 	CreateProductDraft,
 	CreateProductOptions,
@@ -11,8 +10,9 @@ import type {
 import { productPublishPhases } from '@mdfriday/ui/store-shared';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
-import { loadStudioResources, resourceIdBySlug } from './resources';
-import { listStudioRemoteProjects, resolveStudioProjectId, studioApi, studioError } from './studio-api';
+import { loadStudioResources } from './resources';
+import { authToken, manageOperations, workspacePath } from './manage-data';
+import { listStudioRemoteProjects } from './studio-api';
 
 const COVER_IMAGES = [
 	{
@@ -29,10 +29,6 @@ export function coverPreviewSrc(path: string): string {
 	return COVER_IMAGES.find((i) => i.path === path)?.src || '';
 }
 
-function creemBase(mode: string): string {
-	return mode === 'live' ? 'https://api.creem.io' : 'https://test-api.creem.io';
-}
-
 async function currentProjectName(plugin: FridayPlugin): Promise<string | null> {
 	if (plugin.currentProjectName) return plugin.currentProjectName;
 	const projects = await listStudioRemoteProjects(plugin);
@@ -40,9 +36,11 @@ async function currentProjectName(plugin: FridayPlugin): Promise<string | null> 
 }
 
 async function loadPaymentSummary(plugin: FridayPlugin): Promise<PaymentConnectionSummary | null> {
-	const res = await studioApi(plugin, 'GET', '/v1/payment-connections');
-	const connections = Array.isArray(res.json?.connections) ? res.json!.connections : [];
-	const first = connections[0] as Record<string, unknown> | undefined;
+	const ops = manageOperations(plugin);
+	const connections = ops
+		? ((await ops.listPaymentConnections(workspacePath(plugin), await authToken(plugin))) ?? [])
+		: [];
+	const first = connections[0];
 	if (!first) return null;
 	const mode = String(first.mode ?? 'test');
 	return {
@@ -82,32 +80,25 @@ export async function verifyPaymentCredential(
 	}
 ): Promise<PaymentConnectionSummary> {
 	const apiKey = (input.credential.values.apiKey ?? '').trim();
-	if (!apiKey) throw new Error(studioT(plugin, 'store_need_api_key'));
-	if (apiKey.length < 8) throw new Error(studioT(plugin, 'store_api_key_short'));
 	const mode = input.credential.values.mode === 'live' ? 'live' : 'test';
 	const webhookSecret = (input.credential.values.webhookSecret ?? '').trim();
-	const probe = await requestUrl({
-		url: `${creemBase(mode)}/v1/products/search?page_size=1`,
-		method: 'GET',
-		headers: { 'x-api-key': apiKey, Accept: 'application/json' },
-		throw: false
+	const ops = manageOperations(plugin);
+	if (!ops) throw new Error(studioT(plugin, 'store_verify_failed'));
+	const verified = await ops.verifyPaymentConnection(workspacePath(plugin), await authToken(plugin), {
+		provider: input.provider,
+		apiKey,
+		mode,
+		webhookSecret
 	});
-	if (probe.status < 200 || probe.status >= 300) {
-		throw new Error(studioT(plugin, 'store_verify_failed'));
+	if (!verified.ok || !verified.data) {
+		if (verified.code === 'need_api_key') throw new Error(studioT(plugin, 'store_need_api_key'));
+		if (verified.code === 'api_key_short') throw new Error(studioT(plugin, 'store_api_key_short'));
+		throw new Error(verified.message || studioT(plugin, 'store_verify_failed'));
 	}
 	plugin.settings.paymentApiKey = apiKey;
 	plugin.settings.paymentMode = mode;
 	plugin.settings.paymentWebhookSecret = webhookSecret || null;
-	await plugin.saveSettings();
-	const saved = await studioApi(plugin, 'POST', '/v1/payment-connections', {
-		provider: input.provider === 'creem' ? 'creem' : 'fake',
-		mode,
-		webhookSecret: webhookSecret || undefined
-	});
-	if (saved.status !== 200 && saved.status !== 201) {
-		throw new Error(studioError(saved.json, studioT(plugin, 'store_verify_failed')));
-	}
-	plugin.settings.paymentConnectionId = String(saved.json?.id ?? '');
+	plugin.settings.paymentConnectionId = verified.data.id;
 	await plugin.saveSettings();
 	return {
 		id: plugin.settings.paymentConnectionId,
@@ -123,10 +114,34 @@ export type CreateProductResult =
 
 export async function saveProductDraft(
 	plugin: FridayPlugin,
-	draft: CreateProductDraft
+	draft: CreateProductDraft,
+	projectName?: string
 ): Promise<CreateProductResult> {
 	if (!draft.name.trim()) return { ok: false, message: studioT(plugin, 'store_need_name') };
-	return { ok: true, productId: `draft-${Date.now()}` };
+	if (!draft.grantAll && draft.resourceIds.length === 0) {
+		return { ok: false, message: studioT(plugin, 'store_need_resources') };
+	}
+	const name = projectName || (await currentProjectName(plugin));
+	const ops = manageOperations(plugin);
+	if (!name || !ops) return { ok: false, message: studioT(plugin, 'project_unavailable') };
+	const created = await ops.saveProductDraft(workspacePath(plugin), name, await authToken(plugin), {
+		name: draft.name,
+		description: draft.description,
+		resourceIds: draft.resourceIds,
+		grantAll: draft.grantAll,
+		amountMinor: draft.billing === 'free' ? 0 : Math.round(Number(draft.amount) * 100) || 0,
+		currency: draft.currency
+	});
+	if (!created.ok || !created.data?.id) {
+		return {
+			ok: false,
+			message:
+				created.code === 'need_resources'
+					? studioT(plugin, 'store_need_resources')
+					: created.message || studioT(plugin, 'store_create_failed_options')
+		};
+	}
+	return { ok: true, productId: created.data.id };
 }
 
 function validateDraft(plugin: FridayPlugin, draft: CreateProductDraft): string | null {
@@ -169,21 +184,6 @@ export function localizePublishPhases(
 	}));
 }
 
-async function resolveResourceIds(
-	plugin: FridayPlugin,
-	projectName: string,
-	draft: CreateProductDraft
-): Promise<string[]> {
-	const resources = await loadStudioResources(plugin, projectName);
-	const slugs = draft.grantAll ? resources.map((r) => r.slug) : draft.resourceIds;
-	const ids: string[] = [];
-	for (const slug of slugs) {
-		const id = await resourceIdBySlug(plugin, projectName, slug);
-		if (id) ids.push(id);
-	}
-	return ids;
-}
-
 export async function runPublishProduct(
 	plugin: FridayPlugin,
 	draft: CreateProductDraft,
@@ -223,7 +223,10 @@ export async function runPublishProduct(
 	if (invalid) return failAt('validate', invalid);
 	const name = projectName || (await currentProjectName(plugin));
 	if (!name) return failAt('validate', studioT(plugin, 'project_unavailable'));
-	const projectId = await resolveStudioProjectId(plugin, name);
+	const opsForProject = manageOperations(plugin);
+	const projectId = opsForProject
+		? await opsForProject.resolveProjectId(workspacePath(plugin), name, await authToken(plugin))
+		: null;
 	if (!projectId) return failAt('validate', studioT(plugin, 'project_unavailable'));
 
 	await runPhase('validate', studioT(plugin, 'store_progress_validate'), 12, async () => undefined);
@@ -231,18 +234,41 @@ export async function runPublishProduct(
 	let productId = '';
 	try {
 		await runPhase('create', studioT(plugin, 'store_progress_create'), 38, async () => {
-			const resourceIds = await resolveResourceIds(plugin, name, draft);
-			if (resourceIds.length === 0) throw new Error(studioT(plugin, 'store_need_resources'));
 			const amountMinor = draft.billing === 'free' ? 0 : Math.round(Number(draft.amount) * 100);
-			const created = await studioApi(plugin, 'POST', `/v1/projects/${encodeURIComponent(projectId)}/products`, {
-				name: draft.name.trim(),
-				summary: draft.description.trim(),
-				resourceIds,
+			const ops = manageOperations(plugin);
+			if (!ops) throw new Error(studioT(plugin, 'project_unavailable'));
+			const existingDraft = ops.takeProductDraft(workspacePath(plugin), name);
+			if (existingDraft) {
+				const updated = await ops.saveProduct(workspacePath(plugin), name, await authToken(plugin), {
+					id: existingDraft,
+					name: draft.name,
+					description: draft.description,
+					resourceIds: draft.grantAll
+						? (await loadStudioResources(plugin, name)).map((resource) => resource.slug)
+						: draft.resourceIds,
+					amount: String(amountMinor / 100),
+					currency: draft.currency
+				});
+				if (!updated.ok) throw new Error(updated.message || studioT(plugin, 'store_create_failed_options'));
+				productId = existingDraft;
+				return;
+			}
+			const created = await ops.createProduct(workspacePath(plugin), name, await authToken(plugin), {
+				name: draft.name,
+				description: draft.description,
+				resourceIds: draft.resourceIds,
+				grantAll: draft.grantAll,
 				amountMinor,
 				currency: draft.currency
 			});
-			if (created.status !== 201) throw new Error(studioError(created.json, studioT(plugin, 'store_create_failed_options')));
-			productId = String(created.json?.id ?? '');
+			if (!created.ok) {
+				throw new Error(
+					created.code === 'need_resources'
+						? studioT(plugin, 'store_need_resources')
+						: created.message || studioT(plugin, 'store_create_failed_options')
+				);
+			}
+			productId = created.data?.id ?? '';
 		});
 	} catch (error) {
 		return failAt('create', error instanceof Error ? error.message : studioT(plugin, 'store_create_failed_options'));
@@ -252,62 +278,38 @@ export async function runPublishProduct(
 		await runPhase('queue', studioT(plugin, 'store_progress_queue'), 58, async () => undefined);
 		try {
 			await runPhase('sync', studioT(plugin, 'store_progress_sync'), 82, async () => {
-				const mode = plugin.settings.paymentMode === 'live' ? 'live' : 'test';
-				const apiKey = plugin.settings.paymentApiKey || '';
-				const created = await requestUrl({
-					url: `${creemBase(mode)}/v1/products`,
-					method: 'POST',
-					headers: {
-						'x-api-key': apiKey,
-						Accept: 'application/json',
-						'Content-Type': 'application/json'
-					},
-					body: JSON.stringify({
-						name: draft.name.trim(),
-						description: draft.description.trim() || draft.name.trim(),
-						price: Math.round(Number(draft.amount) * 100),
-						currency: draft.currency,
-						billing_type: draft.billing === 'recurring' ? 'recurring' : 'onetime',
-						...(draft.billing === 'recurring'
-							? { billing_period: draft.interval === 'year' ? 'every-year' : 'every-month' }
-							: {}),
-						tax_category: 'digital-goods-service',
-						tax_mode: 'inclusive'
-					}),
-					throw: false
-				});
-				if (created.status < 200 || created.status >= 300) {
-					throw new Error(studioT(plugin, 'store_verify_failed'));
-				}
-				const body = (created.json ?? {}) as Record<string, unknown>;
-				const externalProductId = String(body.id ?? '');
-				const checkoutUrl =
-					typeof body.product_url === 'string'
-						? body.product_url
-						: typeof (body.product as { product_url?: unknown } | undefined)?.product_url === 'string'
-							? String((body.product as { product_url: string }).product_url)
-							: '';
-				const synced = await studioApi(
-					plugin,
-					'POST',
-					`/v1/projects/${encodeURIComponent(projectId)}/products/${encodeURIComponent(productId)}/sync`,
+				const ops = manageOperations(plugin);
+				if (!ops) throw new Error(studioT(plugin, 'store_verify_failed'));
+				const synced = await ops.syncProductWithPaymentProvider(
+					workspacePath(plugin),
+					name,
+					await authToken(plugin),
 					{
-						connectionId: plugin.settings.paymentConnectionId,
-						externalProductId,
-						checkoutUrl: checkoutUrl || undefined
+						projectId,
+						productId,
+						name: draft.name,
+						description: draft.description,
+						amount: draft.amount,
+						currency: draft.currency,
+						billing: draft.billing,
+						interval: draft.interval,
+						apiKey: plugin.settings.paymentApiKey || '',
+						mode: plugin.settings.paymentMode === 'live' ? 'live' : 'test',
+						connectionId: plugin.settings.paymentConnectionId || ''
 					}
 				);
-				if (synced.status !== 200) throw new Error(studioError(synced.json, studioT(plugin, 'store_verify_failed')));
+				if (!synced.ok) throw new Error(synced.message || studioT(plugin, 'store_verify_failed'));
 			});
 		} catch (error) {
 			return failAt('sync', error instanceof Error ? error.message : studioT(plugin, 'store_verify_failed'));
 		}
 	} else if (productId) {
-		await studioApi(
-			plugin,
-			'PATCH',
-			`/v1/projects/${encodeURIComponent(projectId)}/products/${encodeURIComponent(productId)}`,
-			{ status: 'active' }
+		await manageOperations(plugin)?.activateProduct(
+			workspacePath(plugin),
+			name,
+			await authToken(plugin),
+			projectId,
+			productId
 		);
 	}
 

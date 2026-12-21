@@ -13,14 +13,13 @@ import {
 	saveProductDraft,
 	verifyPaymentCredential
 } from './create-product';
-import { loadStudioResources, resourceIdBySlug } from './resources';
+import { loadStudioResources } from './resources';
+import { authToken, manageOperations, workspacePath } from './manage-data';
 import {
 	asArray,
 	asNumber,
 	asString,
-	moneyLabel,
-	resolveStudioProjectId,
-	studioApi
+	moneyLabel
 } from './studio-api';
 
 function toCard(plugin: FridayPlugin, projectName: string, row: Record<string, unknown>, index: number): ManageStoreProductItem {
@@ -43,10 +42,21 @@ export async function loadStudioStoreProducts(
 	plugin: FridayPlugin,
 	projectName: string
 ): Promise<ManageStoreProductItem[]> {
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) return [];
-	const res = await studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(projectId)}/products`);
-	return asArray(res.json?.products).map((row, index) => toCard(plugin, projectName, row, index));
+	const ops = manageOperations(plugin);
+	if (!ops) return [];
+	const rows = await ops.listProducts(workspacePath(plugin), projectName, await authToken(plugin));
+	return (rows ?? []).map((row, index) => toCard(plugin, projectName, row, index));
+}
+
+/** Products stored in the workspace cache, without a remote request. Null when nothing is cached. */
+export async function loadCachedStudioStoreProducts(
+	plugin: FridayPlugin,
+	projectName: string
+): Promise<ManageStoreProductItem[] | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const rows = await ops.listProducts(workspacePath(plugin), projectName, null, true);
+	return rows ? rows.map((row, index) => toCard(plugin, projectName, row, index)) : null;
 }
 
 export async function loadStudioStoreResources(
@@ -83,10 +93,10 @@ export async function getStudioStoreProduct(
 	projectName: string,
 	id: string
 ): Promise<StoreProductDetail | null> {
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) return null;
-	const res = await studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(projectId)}/products`);
-	const row = asArray(res.json?.products).find((item) => asString(item.id) === id);
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const rows = (await ops.listProducts(workspacePath(plugin), projectName, await authToken(plugin))) ?? [];
+	const row = rows.find((item) => asString(item.id) === id);
 	if (!row) return null;
 	const price = (row.price ?? {}) as Record<string, unknown>;
 	const resources = asArray(row.resources);
@@ -113,28 +123,19 @@ export async function saveStudioStoreProduct(
 	projectName: string,
 	next: StoreProductDetail
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) return { ok: false, message: studioT(plugin, 'store_not_found') };
-	if (!next.name.trim()) return { ok: false, message: studioT(plugin, 'store_need_name') };
-	const resourceIds: string[] = [];
-	for (const slug of next.resourceIds) {
-		const id = await resourceIdBySlug(plugin, projectName, slug);
-		if (id) resourceIds.push(id);
-	}
-	const patched = await studioApi(
-		plugin,
-		'PATCH',
-		`/v1/projects/${encodeURIComponent(projectId)}/products/${encodeURIComponent(next.id)}`,
-		{
-			name: next.name.trim(),
-			summary: next.description.trim(),
-			resourceIds,
-			amountMinor: Math.round(Number(next.amount) * 100),
-			currency: next.currency
-		}
-	);
-	if (patched.status !== 200) return { ok: false, message: studioT(plugin, 'store_not_found') };
-	return { ok: true };
+	const ops = manageOperations(plugin);
+	if (!ops) return { ok: false, message: studioT(plugin, 'store_not_found') };
+	const result = await ops.saveProduct(workspacePath(plugin), projectName, await authToken(plugin), {
+		id: next.id,
+		name: next.name,
+		description: next.description,
+		resourceIds: next.resourceIds,
+		amount: next.amount,
+		currency: next.currency
+	});
+	if (result.ok) return { ok: true };
+	if (result.code === 'need_name') return { ok: false, message: studioT(plugin, 'store_need_name') };
+	return { ok: false, message: studioT(plugin, 'store_not_found') };
 }
 
 export { saveProductDraft, verifyPaymentCredential, coverPreviewSrc };

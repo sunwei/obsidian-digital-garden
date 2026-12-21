@@ -13,7 +13,15 @@
 	} from '../adapters/project-state';
 	import type FridayPlugin from '../../../main';
 	import type { StudioAppItem } from '../adapters/projects';
-	import { loadStudioManageHub } from '../adapters/manage';
+	import {
+		loadCachedStudioManageHub,
+		loadCachedStudioManageStatus,
+		loadStudioManageHub,
+		loadStudioManagePath,
+		loadStudioManageStatus
+	} from '../adapters/manage';
+	import { captureStudioSitePreview } from '../adapters/capture-site-preview';
+	import { formatVaultPath } from '../adapters/projects';
 	import { studioT } from '../i18n';
 	import { manageHubCopy } from '../copy';
 
@@ -97,6 +105,7 @@
 	let name = $state('');
 	let liveLabel = $state('');
 	let folderPath = $state('');
+	let previewSrc = $state('');
 	let cards = $state<ManageHubCard[] | undefined>(undefined);
 	const appId = $derived(app.id);
 	const appName = $derived(app.name);
@@ -107,20 +116,63 @@
 		void i18nTick;
 		let cancelled = false;
 		name = projectName;
-		folderPath = projectName;
-		liveLabel = t('manage_loading');
+		folderPath = app.path ? formatVaultPath(app.path) : formatVaultPath(projectName);
+		previewSrc = app.previewSrc || '';
+		// Show the publication state already known from the app list, then the local cache.
+		liveLabel =
+			app.status === 'live' && app.siteUrl
+				? `${t('manage_live')} · ${hostLabel(app.siteUrl)}`
+				: t('manage_not_published');
 		cards = undefined;
+		let cardsRefreshed = false;
+
+		let refreshed = false;
+		void loadCachedStudioManageStatus(plugin, projectName).then((status) => {
+			if (cancelled || id !== appId || refreshed) return;
+			liveLabel = status.liveLabel;
+			void showThumbnail(status.liveUrl || app.siteUrl);
+		});
+		void loadStudioManageStatus(plugin, projectName).then((status) => {
+			if (cancelled || id !== appId) return;
+			refreshed = true;
+			liveLabel = status.liveLabel;
+			void showThumbnail(status.liveUrl || app.siteUrl);
+		});
+		void loadStudioManagePath(plugin, projectName).then((path) => {
+			if (cancelled || id !== appId) return;
+			folderPath = path;
+		});
+		void loadCachedStudioManageHub(plugin, projectName).then((cached) => {
+			if (cancelled || id !== appId || cardsRefreshed) return;
+			cards = cached;
+		});
 		void loadStudioManageHub(plugin, projectName).then((hub) => {
 			if (cancelled || id !== appId) return;
+			cardsRefreshed = true;
 			name = hub.name;
-			liveLabel = hub.liveLabel;
-			folderPath = hub.folderPath;
 			cards = hub.cards;
 		});
+
+		async function showThumbnail(url: string) {
+			if (previewSrc || app.previewSrc || !url) return;
+			const captured = await captureStudioSitePreview(url);
+			if (cancelled || id !== appId || !captured) return;
+			previewSrc = captured;
+		}
+
 		return () => {
 			cancelled = true;
 		};
 	});
+
+	function hostLabel(url: string): string {
+		try {
+			const parsed = new URL(url);
+			return parsed.host + (parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/$/, ''));
+		} catch {
+			return url.replace(/^https?:\/\//, '');
+		}
+	}
 
 	function openCard(id: ManageHubCardId) {
 		if (onOpen) {
@@ -144,6 +196,7 @@
 		{name}
 		{liveLabel}
 		{folderPath}
+		previewSrc={previewSrc || app.previewSrc}
 		showFavorite={false}
 		{cards}
 		onOpen={openCard}

@@ -1,4 +1,5 @@
 import type { ManageThemeFilter, ManageThemeItem } from '@mdfriday/ui/manage-theme';
+import { digitalGardenThemeCategories, digitalGardenThemes } from '@mdfriday/core';
 import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
@@ -6,14 +7,13 @@ import { resolveSiteBaseUrl } from '../../../cloudflare-env';
 import { themeApiService } from '../../../theme/themeApiService';
 import { buildThemeConfigPatch } from '../../../theme/theme-config';
 import type { CatalogEntry } from '../../../theme/types';
+import { authToken } from './manage-data';
 
 export type StudioThemeCatalog = {
 	themes: ManageThemeItem[];
 	filters: ManageThemeFilter[];
 	selectedId: string;
 };
-
-const PREFERRED_KINDS = ['docs', 'wiki', 'digital-garden'];
 
 function asRecord(value: unknown): Record<string, unknown> {
 	return value && typeof value === 'object' && !Array.isArray(value)
@@ -55,17 +55,9 @@ function toThemeItem(entry: CatalogEntry): ManageThemeItem {
 }
 
 export function filtersFromThemes(plugin: FridayPlugin, themes: CatalogEntry[]): ManageThemeFilter[] {
-	const kinds = new Set<string>();
-	for (const theme of themes) {
-		for (const kind of theme.kinds) {
-			if (kind) kinds.add(kind);
-		}
-	}
-	const extra = [...kinds].filter((kind) => !PREFERRED_KINDS.includes(kind)).sort();
-	const ordered = [...PREFERRED_KINDS.filter((kind) => kinds.has(kind)), ...extra];
 	return [
 		{ id: 'all', label: studioT(plugin, 'manage_theme_filter_all') },
-		...ordered.map((id) => ({ id, label: titleCaseKind(id) }))
+		...digitalGardenThemeCategories(themes).map((id) => ({ id, label: titleCaseKind(id) }))
 	];
 }
 
@@ -91,18 +83,45 @@ async function resolveCurrentTheme(
 	return null;
 }
 
+async function catalogView(
+	plugin: FridayPlugin,
+	projectName: string,
+	catalog: CatalogEntry[]
+): Promise<StudioThemeCatalog> {
+	const ops = plugin.foundryPublishService?.workspaceManageOperations?.();
+	const selectedId = ops
+		? await ops.currentThemeId(plugin.absWorkspacePath, projectName, catalog)
+		: ((await resolveCurrentTheme(plugin, projectName))?.slug ?? '');
+	const gardenThemes = digitalGardenThemes(catalog);
+	const listed = gardenThemes.map(toThemeItem);
+	const current = catalog.find((theme) => theme.slug === selectedId);
+	if (current && !listed.some((theme) => theme.id === current.slug)) {
+		listed.push({ ...toThemeItem(current), hiddenFromList: true });
+	}
+	return {
+		themes: listed,
+		filters: filtersFromThemes(plugin, gardenThemes),
+		selectedId
+	};
+}
+
 export async function loadStudioThemes(
 	plugin: FridayPlugin,
 	projectName: string
 ): Promise<StudioThemeCatalog> {
 	plugin.currentProjectName = projectName;
 	const catalog = await themeApiService.getAllThemes(plugin);
-	const current = await resolveCurrentTheme(plugin, projectName);
-	return {
-		themes: catalog.map(toThemeItem),
-		filters: filtersFromThemes(plugin, catalog),
-		selectedId: current?.slug ?? ''
-	};
+	return catalogView(plugin, projectName, catalog);
+}
+
+/** Theme catalog stored in the workspace cache, without a remote request. Null when nothing is cached. */
+export async function loadCachedStudioThemes(
+	plugin: FridayPlugin,
+	projectName: string
+): Promise<StudioThemeCatalog | null> {
+	const catalog = await themeApiService.getCachedThemes(plugin);
+	if (!catalog) return null;
+	return catalogView(plugin, projectName, catalog);
 }
 
 export function previewStudioTheme(plugin: FridayPlugin, themeId: string) {
@@ -135,14 +154,18 @@ export async function applyStudioTheme(
 			new Notice(studioT(plugin, 'theme_locked', { name: theme.name }));
 			return false;
 		}
-		const config = await mgr.getConfig(projectName);
-		const patch = buildThemeConfigPatch(theme, undefined, asRecord(config.params));
-		const moduleOk = await mgr.saveConfig(projectName, 'module', patch.module);
-		const paramsOk = await mgr.saveConfig(projectName, 'params', patch.params);
-		const markdown = { ...asRecord(config.markdown), useInternalRenderer: true };
-		const markdownOk = await mgr.saveConfig(projectName, 'markdown', markdown);
-		if (!moduleOk || !paramsOk || !markdownOk) {
+		const ops = plugin.foundryPublishService?.workspaceManageOperations?.();
+		if (!ops || !plugin.absWorkspacePath) {
 			new Notice(studioT(plugin, 'theme_apply_failed'));
+			return false;
+		}
+		const applied = await ops.applyTheme(plugin.absWorkspacePath, projectName, theme, await authToken(plugin));
+		if (!applied.ok) {
+			new Notice(
+				applied.code === 'theme_locked'
+					? studioT(plugin, 'theme_locked', { name: theme.name })
+					: studioT(plugin, 'theme_apply_failed')
+			);
 			return false;
 		}
 		await mgr.syncUserStaticConfig(projectName, theme);

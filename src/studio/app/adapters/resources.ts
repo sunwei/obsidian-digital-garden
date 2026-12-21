@@ -4,16 +4,8 @@ import type {
 } from '@mdfriday/ui/manage-resources';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
-import {
-	asArray,
-	asNumber,
-	asString,
-	resolveStudioProjectId,
-	studioApi,
-	studioError
-} from './studio-api';
-
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
+import { authToken, manageOperations, workspacePath } from './manage-data';
+import { asNumber, asString } from './studio-api';
 
 function toItem(row: Record<string, unknown>): ManageResourceItem {
 	return {
@@ -31,11 +23,21 @@ export async function loadStudioResources(
 	plugin: FridayPlugin,
 	projectName: string
 ): Promise<ManageResourceItem[]> {
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) return [];
-	const res = await studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(projectId)}/resources`);
-	if (res.status !== 200) return [];
-	return asArray(res.json?.resources).map(toItem);
+	const ops = manageOperations(plugin);
+	if (!ops) return [];
+	const rows = await ops.listResources(workspacePath(plugin), projectName, await authToken(plugin));
+	return (rows ?? []).map(toItem);
+}
+
+/** Resources stored in the workspace cache, without a remote request. Null when nothing is cached. */
+export async function loadCachedStudioResources(
+	plugin: FridayPlugin,
+	projectName: string
+): Promise<ManageResourceItem[] | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const rows = await ops.listResources(workspacePath(plugin), projectName, null, true);
+	return rows ? rows.map(toItem) : null;
 }
 
 export type SaveStudioResourceResult =
@@ -47,35 +49,23 @@ export async function saveStudioResource(
 	projectName: string,
 	draft: ManageResourceDraft
 ): Promise<SaveStudioResourceResult> {
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) return { ok: false, message: studioT(plugin, 'manage_resources_load_failed') };
-	const slug = draft.slug.trim().toLowerCase();
-	const name = draft.name.trim() || slug;
-	if (draft.id) {
-		const list = await loadStudioResources(plugin, projectName);
-		const current = list.find((item) => item.slug === draft.id);
-		if (!current) return { ok: false, message: studioT(plugin, 'manage_resources_missing') };
-		const remote = await studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(projectId)}/resources`);
-		const row = asArray(remote.json?.resources).find((item) => asString(item.slug) === draft.id);
-		const id = asString(row?.id);
-		if (!id) return { ok: false, message: studioT(plugin, 'manage_resources_missing') };
-		const patched = await studioApi(plugin, 'PATCH', `/v1/resources/${encodeURIComponent(id)}`, { title: name });
-		if (patched.status !== 200) {
-			return { ok: false, message: studioError(patched.json, studioT(plugin, 'manage_resources_load_failed')) };
-		}
-		return { ok: true, resource: toItem(patched.json ?? { slug, title: name }) };
-	}
-	if (!SLUG_RE.test(slug)) {
-		return { ok: false, message: studioT(plugin, 'manage_resources_slug_invalid') };
-	}
-	const created = await studioApi(plugin, 'POST', `/v1/projects/${encodeURIComponent(projectId)}/resources`, {
-		slug,
-		title: name
+	const ops = manageOperations(plugin);
+	if (!ops) return { ok: false, message: studioT(plugin, 'manage_resources_load_failed') };
+	const result = await ops.saveResource(workspacePath(plugin), projectName, await authToken(plugin), {
+		...(draft.id ? { id: draft.id } : {}),
+		slug: draft.slug,
+		name: draft.name
 	});
-	if (created.status !== 201 && created.status !== 200) {
-		return { ok: false, message: studioError(created.json, studioT(plugin, 'manage_resources_exists')) };
+	if (result.ok && result.data) return { ok: true, resource: toItem(result.data) };
+	if (result.code === 'missing') return { ok: false, message: studioT(plugin, 'manage_resources_missing') };
+	if (result.code === 'slug_invalid') return { ok: false, message: studioT(plugin, 'manage_resources_slug_invalid') };
+	if (result.code === 'exists') {
+		return { ok: false, message: result.message || studioT(plugin, 'manage_resources_exists') };
 	}
-	return { ok: true, resource: toItem(created.json ?? { slug, title: name }) };
+	if (result.code === 'project_unavailable') {
+		return { ok: false, message: studioT(plugin, 'manage_resources_load_failed') };
+	}
+	return { ok: false, message: result.message || studioT(plugin, 'manage_resources_load_failed') };
 }
 
 export async function countStudioResources(projectName: string, plugin?: FridayPlugin): Promise<number> {
@@ -88,11 +78,7 @@ export async function resourceIdBySlug(
 	projectName: string,
 	slugOrId: string
 ): Promise<string | null> {
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) return null;
-	const res = await studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(projectId)}/resources`);
-	const row = asArray(res.json?.resources).find(
-		(item) => asString(item.id) === slugOrId || asString(item.slug) === slugOrId
-	);
-	return row ? asString(row.id) : null;
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	return ops.resourceIdBySlug(workspacePath(plugin), projectName, await authToken(plugin), slugOrId);
 }

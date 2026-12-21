@@ -230,9 +230,37 @@ function filterThemes(
 	return out;
 }
 
+async function coreCatalog(plugin: FridayPlugin, cachedOnly: boolean): Promise<CatalogEntry[] | null | undefined> {
+	const service = plugin.foundryPublishService;
+	if (!service || !plugin.absWorkspacePath || typeof service.workspaceManageOperations !== 'function') return undefined;
+	const ops = service.workspaceManageOperations();
+	const auth = await plugin.projectServiceManager?.resolveAuthToken();
+	const themes = await ops.listThemes(
+		plugin.absWorkspacePath,
+		auth?.token ?? plugin.settings.mdfKey ?? null,
+		cachedOnly,
+		{ guest: (auth?.kind ?? plugin.settings.mdfKeyKind) === 'guest' }
+	);
+	return themes as CatalogEntry[] | null;
+}
+
 export const themeApiService = {
+	/** Theme catalog stored in the workspace cache, without a remote request. */
+	async getCachedThemes(plugin: FridayPlugin): Promise<CatalogEntry[] | null> {
+		const cached = await coreCatalog(plugin, true);
+		return cached ?? null;
+	},
+
 	async initializeThemes(plugin?: FridayPlugin): Promise<void> {
 		const now = Date.now();
+		if (plugin) {
+			const themes = await coreCatalog(plugin, false);
+			if (themes !== undefined) {
+				catalogCache = themes ?? [];
+				cacheTimestamp = now;
+				return;
+			}
+		}
 		if (!catalogCache || now - cacheTimestamp > CACHE_EXPIRY_MS) {
 			catalogCache = await fetchCatalog(plugin);
 			cacheTimestamp = now;

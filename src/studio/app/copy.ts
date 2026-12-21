@@ -168,6 +168,7 @@ export function manageBrandingCopy(t: T) {
 		cardTitle: t('manage_branding'),
 		editLabel: t('manage_edit_settings'),
 		saveLabel: t('save'),
+		savingLabel: t('manage_saving'),
 		cancelLabel: t('cancel'),
 		titleLabel: t('manage_branding_title_label'),
 		logoLabel: t('manage_branding_logo'),
@@ -371,7 +372,9 @@ export function manageFormsCopy(t: T) {
 		cancel: t('cancel'),
 		saving: t('manage_saving'),
 		save: t('save'),
-		createForm: t('manage_forms_create')
+		createForm: t('manage_forms_create'),
+		defaultTitle: t('manage_forms_default_title'),
+		defaultDescription: t('manage_forms_default_description')
 	};
 }
 

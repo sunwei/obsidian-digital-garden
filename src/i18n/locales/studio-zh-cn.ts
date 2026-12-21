@@ -640,6 +640,8 @@ export const studioZhCn: Record<string, string> = {
 	manage_forms_create_desc: '设置表单文案、页面范围和出现位置。',
 	manage_forms_pages_ph: '每行一个页面路径',
 	manage_forms_create: '创建表单',
+	manage_forms_default_title: '订阅更新',
+	manage_forms_default_description: '通过邮件获取新文章。',
 	manage_saving: '正在保存…',
 	manage_resources: '资源',
 	manage_resources_desc: '用于保护页面和产品的命名访问组',

@@ -6,6 +6,7 @@ import type {
 } from '@mdfriday/ui/audience-shared';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
+import { authToken, manageOperations, workspacePath } from './manage-data';
 import {
 	asArray,
 	asNumber,
@@ -35,8 +36,8 @@ function toRow(row: Record<string, unknown>): AudiencePersonRow {
 }
 
 export async function loadAudienceOverview(plugin: FridayPlugin): Promise<AudienceOverview> {
-	const res = await studioApi(plugin, 'GET', '/v1/people');
-	const people = asArray(res.json?.people);
+	const ops = manageOperations(plugin);
+	const people = ops ? ((await ops.listPeople(workspacePath(plugin), await authToken(plugin))) ?? []) : [];
 	const subscribers = people.filter((p) => asNumber(p.subscriptionCount) > 0).length;
 	const customers = people.filter((p) => asNumber(p.orderCount) > 0).length;
 	return {
@@ -128,17 +129,19 @@ export async function createAudiencePerson(
 	if (!email.includes('@')) {
 		return { ok: false, message: studioT(plugin, 'audience_email_invalid') };
 	}
-	const res = await studioApi(plugin, 'POST', '/v1/people', {
+	const ops = manageOperations(plugin);
+	if (!ops) return { ok: false, message: studioT(plugin, 'audience_email_invalid') };
+	const res = await ops.createPerson(workspacePath(plugin), await authToken(plugin), {
 		email,
-		name: draft.name?.trim() || undefined
+		...(draft.name?.trim() ? { name: draft.name.trim() } : {})
 	});
-	if (res.status !== 200 && res.status !== 201) {
-		return { ok: false, message: studioError(res.json, studioT(plugin, 'audience_email_invalid')) };
+	if (!res.ok) {
+		return { ok: false, message: res.message || studioT(plugin, 'audience_email_invalid') };
 	}
 	return {
 		ok: true,
 		person: {
-			id: asString(res.json?.id),
+			id: asString(res.data?.id),
 			name: draft.name?.trim() || undefined,
 			email,
 			tags: [],

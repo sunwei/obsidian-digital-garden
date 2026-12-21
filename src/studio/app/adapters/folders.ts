@@ -1,8 +1,10 @@
 import { TFolder } from 'obsidian';
 import type FridayPlugin from '../../../main';
+import { formatVaultPath } from './projects';
 
 export type StudioFolderChoice = {
 	path: string;
+	displayPath?: string;
 	src: string;
 };
 
@@ -19,7 +21,11 @@ export function listStudioFolders(plugin: FridayPlugin): StudioFolderChoice[] {
 		.getAllLoadedFiles()
 		.filter((file): file is TFolder => file instanceof TFolder)
 		.filter((folder) => !isHiddenFolder(folder.path, configDir))
-		.map((folder) => ({ path: folder.path || '/', src: '' }))
+		.map((folder) => ({
+			path: folder.path || '/',
+			displayPath: formatVaultPath(folder.path),
+			src: ''
+		}))
 		.sort((a, b) => {
 			if (a.path === '/') return -1;
 			if (b.path === '/') return 1;

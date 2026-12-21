@@ -9,6 +9,7 @@
 	import type { StudioAppItem } from '../adapters/projects';
 	import {
 		applyStudioTheme,
+		loadCachedStudioThemes,
 		loadStudioThemes,
 		previewStudioTheme
 	} from '../adapters/theme';
@@ -51,16 +52,25 @@
 		const projectName = appName;
 		let cancelled = false;
 		loading = true;
+		let refreshed = false;
+		void loadCachedStudioThemes(plugin, projectName).then((catalog) => {
+			if (cancelled || id !== appId || refreshed || !catalog) return;
+			themes = catalog.themes;
+			filters = catalog.filters;
+			selectedId = catalog.selectedId;
+			loading = false;
+		});
 		void loadStudioThemes(plugin, projectName)
 			.then((catalog) => {
 				if (cancelled || id !== appId) return;
+				refreshed = true;
 				themes = catalog.themes;
 				filters = catalog.filters;
 				selectedId = catalog.selectedId;
 			})
 			.catch((error) => {
 				console.log('[studio]', 'theme-load-failed', error);
-				if (cancelled || id !== appId) return;
+				if (cancelled || id !== appId || themes.length > 0) return;
 				themes = [];
 				selectedId = '';
 			})

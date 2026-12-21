@@ -22,6 +22,7 @@
 		coverPreviewSrc,
 		getStudioStoreProduct,
 		loadStudioCreateProductOptions,
+		loadCachedStudioStoreProducts,
 		loadStudioStoreProducts,
 		publishStudioStoreProduct,
 		saveProductDraft,
@@ -94,12 +95,19 @@
 		let cancelled = false;
 		loading = true;
 		view = 'list';
+		let refreshed = false;
+		void loadCachedStudioStoreProducts(plugin, projectName).then((items) => {
+			if (cancelled || id !== appId || refreshed || !items) return;
+			products = items;
+			loading = false;
+		});
 		void Promise.all([
 			loadStudioStoreProducts(plugin, projectName),
 			loadStudioCreateProductOptions(plugin, projectName)
 		])
 			.then(([nextProducts, options]) => {
 				if (cancelled || id !== appId) return;
+				refreshed = true;
 				products = nextProducts;
 				resources = options.resources;
 				coverImages = options.coverImages;
@@ -170,7 +178,7 @@
 		error = '';
 		busy = true;
 		try {
-			const result = await saveProductDraft(plugin, draft);
+			const result = await saveProductDraft(plugin, draft, app.name);
 			if (result.ok === false) {
 				error = result.message;
 				return;

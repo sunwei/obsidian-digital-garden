@@ -6,6 +6,7 @@ import type FridayPlugin from '../../../main';
 import { brandPathForUi, userBrandPath } from '../../../branding/brand-path';
 import { listVaultImageChoices, vaultImageSrc } from '../../../branding/pick-vault-image';
 import { studioT } from '../i18n';
+import { authToken } from './manage-data';
 
 export type StudioBranding = {
 	title: string;
@@ -52,9 +53,13 @@ export async function loadStudioBranding(
 	plugin: FridayPlugin,
 	projectName: string
 ): Promise<StudioBranding> {
-	const config = plugin.projectServiceManager
-		? await plugin.projectServiceManager.getConfig(projectName)
-		: {};
+	const ops = plugin.foundryPublishService?.workspaceManageOperations?.();
+	const config =
+		ops && plugin.absWorkspacePath
+			? await ops.getBranding(plugin.absWorkspacePath, projectName, await authToken(plugin))
+			: plugin.projectServiceManager
+				? await plugin.projectServiceManager.getConfig(projectName)
+				: {};
 	const params = asRecord(config.params);
 	const logoPath = brandPathForUi(params.logo);
 	const faviconPath = brandPathForUi(params.favicon);
@@ -67,12 +72,6 @@ export async function loadStudioBranding(
 		navLinks: toNavLinks(params.navLinks),
 		images: listVaultImageChoices(plugin.app)
 	};
-}
-
-function serializeNavLinks(links: NavLinkItem[]): Array<{ title: string; url: string }> {
-	return links
-		.map((link) => ({ title: link.label.trim(), url: link.href.trim() }))
-		.filter((link) => link.title && link.url);
 }
 
 function rejectReservedBrand(plugin: FridayPlugin, path: string): boolean {
@@ -96,14 +95,23 @@ export async function saveStudioBranding(
 		return false;
 	}
 	try {
-		const config = await mgr.getConfig(projectName);
-		const params = { ...asRecord(config.params) };
-		params.logo = value.logoPath;
-		params.favicon = value.faviconPath;
-		params.navLinks = serializeNavLinks(value.navLinks);
-		const titleOk = await mgr.saveConfig(projectName, 'title', value.title);
-		const paramsOk = await mgr.saveConfig(projectName, 'params', params);
-		if (!titleOk || !paramsOk) {
+		const ops = plugin.foundryPublishService?.workspaceManageOperations?.();
+		if (!ops || !plugin.absWorkspacePath) {
+			new Notice(studioT(plugin, 'branding_save_failed'));
+			return false;
+		}
+		const saved = await ops.saveBranding(
+			plugin.absWorkspacePath,
+			projectName,
+			{
+				title: value.title,
+				logoPath: value.logoPath,
+				faviconPath: value.faviconPath,
+				navLinks: value.navLinks.map((link) => ({ label: link.label, href: link.href }))
+			},
+			await authToken(plugin)
+		);
+		if (!saved.ok) {
 			new Notice(studioT(plugin, 'branding_save_failed'));
 			return false;
 		}

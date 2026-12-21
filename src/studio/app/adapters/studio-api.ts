@@ -1,17 +1,10 @@
-import { requestUrl } from 'obsidian';
 import type FridayPlugin from '../../../main';
-import { withMdfridayClientHeader } from '../../../mdfriday-client';
-import { resolveApiBaseUrl } from '../../../cloudflare-env';
 import { ensureProjectRegistered } from '../../../access/access-service';
 
 export type StudioApiResult = {
 	status: number;
 	json: Record<string, unknown> | null;
 };
-
-function apiBase(plugin: FridayPlugin): string {
-	return resolveApiBaseUrl(plugin.settings);
-}
 
 export async function studioAuth(
 	plugin: FridayPlugin,
@@ -29,27 +22,9 @@ export async function studioApi(
 ): Promise<StudioApiResult> {
 	const auth = await studioAuth(plugin);
 	if (!auth) return { status: 401, json: null };
-	const url = `${apiBase(plugin)}${path}`;
-	const res = await requestUrl({
-		url,
-		method,
-		headers: withMdfridayClientHeader(url, {
-			Authorization: `Bearer ${auth.token}`,
-			Accept: 'application/json',
-			...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-		}),
-		...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-		throw: false,
-	});
-	let json: Record<string, unknown> | null = null;
-	try {
-		json = (typeof res.json === 'object' && res.json ? res.json : JSON.parse(res.text || 'null')) as
-			| Record<string, unknown>
-			| null;
-	} catch {
-		json = null;
-	}
-	return { status: res.status, json };
+	const service = plugin.foundryPublishService;
+	if (!service || !plugin.absWorkspacePath) return { status: 503, json: null };
+	return service.requestWorkspaceControlPlane(plugin.absWorkspacePath, auth.token, method, path, body);
 }
 
 export function studioError(json: Record<string, unknown> | null, fallback: string): string {

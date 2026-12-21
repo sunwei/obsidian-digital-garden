@@ -7,15 +7,8 @@ import type {
 import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
-import { resolveApiBaseUrl } from '../../../cloudflare-env';
-import { mergeSubscribeUi, subscribeEndpoint } from '../../../subscribe/subscribe-core';
-import {
-	asArray,
-	asString,
-	resolveStudioProjectId,
-	studioApi,
-	studioError
-} from './studio-api';
+import { authToken, manageOperations, workspacePath } from './manage-data';
+import { asString } from './studio-api';
 
 function asRecord(value: unknown): Record<string, unknown> {
 	return value && typeof value === 'object' && !Array.isArray(value)
@@ -44,45 +37,13 @@ function toItem(row: Record<string, unknown>, count: number): ManageFormItem {
 	};
 }
 
-async function subscriptionCount(plugin: FridayPlugin, projectId: string): Promise<number> {
-	const res = await studioApi(
-		plugin,
-		'GET',
-		`/v1/projects/${encodeURIComponent(projectId)}/subscriptions`
-	);
-	return asArray(res.json?.subscriptions).filter((row) => asString(row.status) === 'subscribed').length;
+function subscriptionCount(rows: Record<string, unknown>[]): number {
+	return rows.filter((row) => asString(row.status) === 'subscribed').length;
 }
 
-async function stampSubscribeParams(
-	plugin: FridayPlugin,
-	projectName: string,
-	projectId: string,
-	form: ManageFormItem | null
-): Promise<void> {
-	const mgr = plugin.projectServiceManager;
-	if (!mgr) return;
-	const config = await mgr.getConfig(projectName);
-	const params = { ...asRecord(config.params) };
-	const subscribe = mergeSubscribeUi(
-		params.subscribe,
-		{
-			enabled: Boolean(form),
-			title: form?.title ?? '',
-			description: form?.description ?? ''
-		},
-		{ guest: plugin.settings.mdfKeyKind !== 'user' }
-	);
-	if (subscribe) {
-		const next = {
-			...subscribe,
-			project: projectId,
-			endpoint: subscribe.endpoint || subscribeEndpoint(resolveApiBaseUrl(plugin.settings))
-		};
-		if (form?.id) next.form = form.id;
-		else delete next.form;
-		params.subscribe = next;
-	}
-	await mgr.saveConfig(projectName, 'params', params);
+function formItems(data: { forms: Record<string, unknown>[]; subscriptions: Record<string, unknown>[] }): ManageFormItem[] {
+	const count = subscriptionCount(data.subscriptions);
+	return data.forms.map((row) => toItem(row, count));
 }
 
 export async function loadStudioForms(
@@ -90,13 +51,21 @@ export async function loadStudioForms(
 	projectName: string
 ): Promise<ManageFormItem[]> {
 	plugin.currentProjectName = projectName;
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) return [];
-	const [formsRes, count] = await Promise.all([
-		studioApi(plugin, 'GET', `/v1/projects/${encodeURIComponent(projectId)}/forms`),
-		subscriptionCount(plugin, projectId)
-	]);
-	return asArray(formsRes.json?.forms).map((row) => toItem(row, count));
+	const ops = manageOperations(plugin);
+	if (!ops) return [];
+	const data = await ops.listForms(workspacePath(plugin), projectName, await authToken(plugin));
+	return data ? formItems(data) : [];
+}
+
+/** Forms stored in the workspace cache, without a remote request. Null when nothing is cached. */
+export async function loadCachedStudioForms(
+	plugin: FridayPlugin,
+	projectName: string
+): Promise<ManageFormItem[] | null> {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const data = await ops.listForms(workspacePath(plugin), projectName, null, true);
+	return data ? formItems(data) : null;
 }
 
 export async function saveStudioForm(
@@ -104,42 +73,28 @@ export async function saveStudioForm(
 	projectName: string,
 	draft: ManageFormDraft
 ): Promise<boolean> {
-	if (!draft.title.trim()) {
-		new Notice(studioT(plugin, 'manage_forms_title_required'));
-		return false;
-	}
-	const projectId = await resolveStudioProjectId(plugin, projectName);
-	if (!projectId) {
+	const ops = manageOperations(plugin);
+	if (!ops) {
 		new Notice(studioT(plugin, 'project_unavailable'));
 		return false;
 	}
-	const placement = {
-		placement: draft.placement,
-		scope: draft.scope,
-		pages: draft.scope === 'pages' ? draft.pages : []
-	};
-	const res = draft.id
-		? await studioApi(
-				plugin,
-				'PATCH',
-				`/v1/projects/${encodeURIComponent(projectId)}/forms/${encodeURIComponent(draft.id)}`,
-				{
-					title: draft.title.trim(),
-					description: draft.description.trim(),
-					status: 'published',
-					placement
-				}
-			)
-		: await studioApi(plugin, 'POST', `/v1/projects/${encodeURIComponent(projectId)}/forms`, {
-				title: draft.title.trim(),
-				description: draft.description.trim(),
-				placement
-			});
-	if (res.status !== 200 && res.status !== 201) {
-		new Notice(studioError(res.json, studioT(plugin, 'manage_forms_save_failed')));
-		return false;
-	}
-	const forms = await loadStudioForms(plugin, projectName);
-	await stampSubscribeParams(plugin, projectName, projectId, forms[0] ?? null);
-	return true;
+	const result = await ops.saveForm(
+		workspacePath(plugin),
+		projectName,
+		await authToken(plugin),
+		{
+			...(draft.id ? { id: draft.id } : {}),
+			title: draft.title,
+			description: draft.description,
+			placement: draft.placement,
+			scope: draft.scope,
+			pages: draft.pages
+		},
+		{ guest: plugin.settings.mdfKeyKind !== 'user' }
+	);
+	if (result.ok) return true;
+	if (result.code === 'title_required') new Notice(studioT(plugin, 'manage_forms_title_required'));
+	else if (result.code === 'project_unavailable') new Notice(studioT(plugin, 'project_unavailable'));
+	else new Notice(result.message || studioT(plugin, 'manage_forms_save_failed'));
+	return false;
 }
