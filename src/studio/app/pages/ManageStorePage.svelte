@@ -25,7 +25,6 @@
 		loadCachedStudioStoreProducts,
 		loadStudioStoreProducts,
 		publishStudioStoreProduct,
-		saveProductDraft,
 		saveStudioStoreProduct,
 		verifyPaymentCredential
 	} from '../adapters/manage-store';
@@ -83,7 +82,7 @@
 
 	const appId = $derived(app.id);
 	const appName = $derived(app.name);
-	const coverSrc = $derived(draft.imagePath ? coverPreviewSrc(draft.imagePath) || null : null);
+	const coverSrc = $derived(draft.imagePath ? coverPreviewSrc(draft.imagePath, plugin) || null : null);
 
 	async function reloadList() {
 		products = await loadStudioStoreProducts(plugin, app.name);
@@ -174,21 +173,6 @@
 		}
 	}
 
-	async function onSaveDraft() {
-		error = '';
-		busy = true;
-		try {
-			const result = await saveProductDraft(plugin, draft, app.name);
-			if (result.ok === false) {
-				error = result.message;
-				return;
-			}
-			console.log('[studio]', 'manage-store-draft-saved', result.productId);
-		} finally {
-			busy = false;
-		}
-	}
-
 	async function onPublish() {
 		error = '';
 		busy = true;
@@ -243,7 +227,6 @@
 				{verifyingPayment}
 				onBack={() => (view = 'list')}
 				{onVerifyPayment}
-				{onSaveDraft}
 				{onPublish}
 				onDone={() => (view = 'list')}
 			/>

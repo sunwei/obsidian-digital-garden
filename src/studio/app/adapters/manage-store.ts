@@ -4,6 +4,7 @@ import type {
 	StoreProductDetail
 } from '@mdfriday/ui/store-shared';
 import type { ManageStoreProductItem } from '@mdfriday/ui/manage-store';
+import type { WorkspaceStoreProduct } from '@mdfriday/core';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import {
@@ -15,26 +16,56 @@ import {
 } from './create-product';
 import { loadStudioResources } from './resources';
 import { authToken, manageOperations, workspacePath } from './manage-data';
-import {
-	asArray,
-	asNumber,
-	asString,
-	moneyLabel
-} from './studio-api';
+import { moneyLabel } from './studio-api';
 
-function toCard(plugin: FridayPlugin, projectName: string, row: Record<string, unknown>, index: number): ManageStoreProductItem {
-	const price = (row.price ?? {}) as Record<string, unknown>;
-	const resources = asArray(row.resources);
+export function storeProductCard(
+	product: WorkspaceStoreProduct,
+	index: number,
+	plugin: FridayPlugin
+): ManageStoreProductItem {
 	return {
-		id: asString(row.id),
-		name: asString(row.name),
-		collectionLabel: projectName,
-		resourceCount: resources.length,
-		kind: 'digital',
-		priceLabel: moneyLabel(asNumber(price.amountMinor), asString(price.currency) || 'USD'),
-		salesLabel: studioT(plugin, 'manage_store_one'),
-		imageUrl: asString(row.imageUrl) || undefined,
+		id: product.id,
+		name: product.name,
+		description: product.description,
+		resourceNames: [...product.resourceNames],
+		collectionLabel: product.projectName,
+		resourceCount: product.resourceIds.length,
+		kind: product.billing === 'recurring' ? 'subscription' : 'digital',
+		priceLabel: moneyLabel(product.amountMinor, product.currency),
+		salesLabel: '',
+		imageUrl: product.imageUrl ? coverPreviewSrc(product.imageUrl, plugin) || undefined : undefined,
 		coverTone: index % 6
+	};
+}
+
+export function storeProductDetail(product: WorkspaceStoreProduct, plugin: FridayPlugin): StoreProductDetail {
+	const storedImage = product.imageUrl ?? '';
+	const localImage = storedImage && !/^https?:\/\//i.test(storedImage) && !storedImage.startsWith('data:');
+	return {
+		id: product.id,
+		name: product.name,
+		description: product.description,
+		imagePath: localImage ? storedImage.replace(/^\/+/, '') : '',
+		imageUrl: storedImage ? coverPreviewSrc(storedImage, plugin) || undefined : undefined,
+		billing: product.amountMinor === 0 ? 'free' : product.billing === 'recurring' ? 'recurring' : 'one_time',
+		interval: 'month',
+		amount: (product.amountMinor / 100).toFixed(2),
+		currency: product.currency === 'EUR' ? 'EUR' : 'USD',
+		resourceIds: [...product.resourceIds],
+		grantAll: false,
+		priceLabel: moneyLabel(product.amountMinor, product.currency),
+		salesLabel: '0',
+		listings: product.sync
+			? [
+					{
+						providerId: 'creem',
+						providerLabel: 'Creem',
+						modeLabel: product.sync.mode,
+						syncStatus: product.sync.syncStatus === 'synced' ? 'synced' : 'pending',
+						refLabel: product.sync.externalProductId
+					}
+				]
+			: []
 	};
 }
 
@@ -44,8 +75,8 @@ export async function loadStudioStoreProducts(
 ): Promise<ManageStoreProductItem[]> {
 	const ops = manageOperations(plugin);
 	if (!ops) return [];
-	const rows = await ops.listProducts(workspacePath(plugin), projectName, await authToken(plugin));
-	return (rows ?? []).map((row, index) => toCard(plugin, projectName, row, index));
+	const products = await ops.listStoreProducts(workspacePath(plugin), projectName, await authToken(plugin));
+	return (products ?? []).map((product, index) => storeProductCard(product, index, plugin));
 }
 
 /** Products stored in the workspace cache, without a remote request. Null when nothing is cached. */
@@ -55,8 +86,8 @@ export async function loadCachedStudioStoreProducts(
 ): Promise<ManageStoreProductItem[] | null> {
 	const ops = manageOperations(plugin);
 	if (!ops) return null;
-	const rows = await ops.listProducts(workspacePath(plugin), projectName, null, true);
-	return rows ? rows.map((row, index) => toCard(plugin, projectName, row, index)) : null;
+	const products = await ops.listStoreProducts(workspacePath(plugin), projectName, null, true);
+	return products ? products.map((product, index) => storeProductCard(product, index, plugin)) : null;
 }
 
 export async function loadStudioStoreResources(
@@ -95,27 +126,9 @@ export async function getStudioStoreProduct(
 ): Promise<StoreProductDetail | null> {
 	const ops = manageOperations(plugin);
 	if (!ops) return null;
-	const rows = (await ops.listProducts(workspacePath(plugin), projectName, await authToken(plugin))) ?? [];
-	const row = rows.find((item) => asString(item.id) === id);
-	if (!row) return null;
-	const price = (row.price ?? {}) as Record<string, unknown>;
-	const resources = asArray(row.resources);
-	return {
-		id: asString(row.id),
-		name: asString(row.name),
-		description: asString(row.summary),
-		imagePath: '',
-		imageUrl: asString(row.imageUrl) || undefined,
-		billing: asNumber(price.amountMinor) === 0 ? 'free' : 'one_time',
-		interval: 'month',
-		amount: (asNumber(price.amountMinor) / 100).toFixed(2),
-		currency: asString(price.currency) === 'EUR' ? 'EUR' : 'USD',
-		resourceIds: resources.map((r) => asString(r.slug) || asString(r.id)),
-		grantAll: false,
-		priceLabel: moneyLabel(asNumber(price.amountMinor), asString(price.currency) || 'USD'),
-		salesLabel: '0',
-		listings: []
-	};
+	const products = (await ops.listStoreProducts(workspacePath(plugin), projectName, await authToken(plugin))) ?? [];
+	const product = products.find((item) => item.id === id);
+	return product ? storeProductDetail(product, plugin) : null;
 }
 
 export async function saveStudioStoreProduct(
@@ -131,7 +144,8 @@ export async function saveStudioStoreProduct(
 		description: next.description,
 		resourceIds: next.resourceIds,
 		amount: next.amount,
-		currency: next.currency
+		currency: next.currency,
+		imageUrl: next.imagePath || (next.imageUrl && /^https?:\/\//i.test(next.imageUrl) ? next.imageUrl : '')
 	});
 	if (result.ok) return { ok: true };
 	if (result.code === 'need_name') return { ok: false, message: studioT(plugin, 'store_need_name') };

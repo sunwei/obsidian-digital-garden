@@ -13,20 +13,22 @@ import { studioT } from '../i18n';
 import { loadStudioResources } from './resources';
 import { authToken, manageOperations, workspacePath } from './manage-data';
 import { listStudioRemoteProjects } from './studio-api';
+import { listVaultImageChoices } from '../../../branding/pick-vault-image';
+import { resolveStudioBrandSrc } from './branding';
 
-const COVER_IMAGES = [
-	{
-		path: 'Assets/covers/masterclass.png',
-		src:
-			'data:image/svg+xml,' +
-			encodeURIComponent(
-				`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="250"><rect fill="#0f766e" width="400" height="250"/><text x="24" y="130" fill="#ecfdf5" font-family="Georgia,serif" font-size="28">Masterclass</text></svg>`
-			)
+/** Preview URL for a product cover. Local covers are vault paths, resolved like logo and favicon. */
+export function coverPreviewSrc(path: string, plugin?: FridayPlugin): string {
+	const value = path.trim();
+	if (!value) return '';
+	if (/^https?:\/\//i.test(value) || value.startsWith('data:') || value.startsWith('app:') || value.startsWith('blob:')) {
+		return value;
 	}
-];
+	if (!plugin) return '';
+	return resolveStudioBrandSrc(plugin, value.replace(/^\/+/, '')) ?? '';
+}
 
-export function coverPreviewSrc(path: string): string {
-	return COVER_IMAGES.find((i) => i.path === path)?.src || '';
+export function listProductCoverImages(plugin: FridayPlugin): Array<{ path: string; src: string }> {
+	return listVaultImageChoices(plugin.app);
 }
 
 async function currentProjectName(plugin: FridayPlugin): Promise<string | null> {
@@ -53,7 +55,7 @@ async function loadPaymentSummary(plugin: FridayPlugin): Promise<PaymentConnecti
 
 export async function loadCreateProductOptions(plugin?: FridayPlugin): Promise<CreateProductOptions> {
 	if (!plugin) {
-		return { resources: [], paymentConnection: null, coverImages: COVER_IMAGES.map((i) => ({ ...i })) };
+		return { resources: [], paymentConnection: null, coverImages: [] };
 	}
 	const projectName = await currentProjectName(plugin);
 	const resources = projectName ? await loadStudioResources(plugin, projectName) : [];
@@ -68,7 +70,7 @@ export async function loadCreateProductOptions(plugin?: FridayPlugin): Promise<C
 			})
 		),
 		paymentConnection: await loadPaymentSummary(plugin),
-		coverImages: COVER_IMAGES.map((i) => ({ ...i }))
+		coverImages: listProductCoverImages(plugin)
 	};
 }
 
@@ -247,7 +249,8 @@ export async function runPublishProduct(
 						? (await loadStudioResources(plugin, name)).map((resource) => resource.slug)
 						: draft.resourceIds,
 					amount: String(amountMinor / 100),
-					currency: draft.currency
+					currency: draft.currency,
+					imageUrl: draft.imagePath
 				});
 				if (!updated.ok) throw new Error(updated.message || studioT(plugin, 'store_create_failed_options'));
 				productId = existingDraft;
@@ -259,7 +262,8 @@ export async function runPublishProduct(
 				resourceIds: draft.resourceIds,
 				grantAll: draft.grantAll,
 				amountMinor,
-				currency: draft.currency
+				currency: draft.currency,
+				imageUrl: draft.imagePath
 			});
 			if (!created.ok) {
 				throw new Error(

@@ -562,16 +562,7 @@ export function manageStoreCopy(t: T) {
 		sectionDescription: t('manage_store_section_desc'),
 		newProduct: t('manage_store_new'),
 		loading: t('manage_store_loading'),
-		empty: t('store_empty'),
-		colProduct: t('store_col_product'),
-		colPrice: t('store_col_price'),
-		colResources: t('store_col_resources'),
-		colSales: t('store_col_sales'),
-		allResources: t('store_resource_all'),
-		resourcesOne: t('store_resource_one'),
-		resourcesMany: t('store_resource_many'),
-		subscription: t('store_kind_subscription'),
-		digitalProduct: t('store_kind_digital')
+		empty: t('store_empty')
 	};
 }
 

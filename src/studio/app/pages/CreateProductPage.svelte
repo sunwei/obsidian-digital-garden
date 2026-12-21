@@ -16,7 +16,6 @@
 		loadCreateProductOptions,
 		localizePublishPhases,
 		runPublishProduct,
-		saveProductDraft,
 		verifyPaymentCredential
 	} from '../adapters/create-product';
 
@@ -58,7 +57,7 @@
 	let busy = $state(false);
 	let verifyingPayment = $state(false);
 
-	const coverSrc = $derived(draft.imagePath ? coverPreviewSrc(draft.imagePath) || null : null);
+	const coverSrc = $derived(draft.imagePath ? coverPreviewSrc(draft.imagePath, plugin) || null : null);
 
 	$effect(() => {
 		let cancelled = false;
@@ -92,21 +91,6 @@
 			throw err;
 		} finally {
 			verifyingPayment = false;
-		}
-	}
-
-	async function onSaveDraft() {
-		error = '';
-		busy = true;
-		try {
-			const result = await saveProductDraft(plugin, draft);
-			if (result.ok === false) {
-				error = result.message;
-				return;
-			}
-			console.log('[studio]', 'product-draft-saved', result.productId);
-		} finally {
-			busy = false;
 		}
 	}
 
@@ -160,7 +144,6 @@
 	{verifyingPayment}
 	{onBack}
 	{onVerifyPayment}
-	{onSaveDraft}
 	{onPublish}
 	onDone={onBack}
 />
