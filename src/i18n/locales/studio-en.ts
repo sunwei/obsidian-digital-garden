@@ -186,6 +186,7 @@ export const studioEn: Record<string, string> = {
 	campaigns_audience: 'Audience',
 	campaigns_from: 'From',
 	campaigns_not_found: 'Campaign not found.',
+	campaigns_detail_loading: 'Loading campaign…',
 	campaigns_back: '← Campaigns',
 	campaigns_back_to: 'Back to Campaigns',
 	campaigns_continue_bg: 'Continue in background',

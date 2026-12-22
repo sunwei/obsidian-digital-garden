@@ -625,7 +625,8 @@ export function campaignProgressSheetCopy(t: T) {
 		audience: t('campaigns_audience'),
 		from: t('campaigns_from'),
 		failed: t('campaigns_test_failed'),
-		notFound: t('campaigns_not_found')
+		notFound: t('campaigns_not_found'),
+		loading: t('campaigns_detail_loading')
 	};
 }
 

@@ -183,6 +183,7 @@ export const studioZhCn: Record<string, string> = {
 	campaigns_audience: '受众',
 	campaigns_from: '发件人',
 	campaigns_not_found: '找不到该活动。',
+	campaigns_detail_loading: '正在加载活动…',
 	campaigns_back: '← 活动',
 	campaigns_back_to: '返回活动',
 	campaigns_continue_bg: '在后台继续',

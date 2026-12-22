@@ -17,6 +17,7 @@ import {
 	type CampaignSenderOption,
 	type CampaignStatus
 } from '@mdfriday/ui/campaigns-shared';
+import type { WorkspaceCampaignDetail } from '@mdfriday/core';
 import type { AddDomainChoice } from '@mdfriday/ui/add-domain-flow';
 import {
 	registerStudioDomain,
@@ -226,18 +227,18 @@ export async function loadCampaignComposerOptions(
 		if (rows.length === 0) {
 			forms.push({
 				id: project.projectId,
-				title: project.projectName,
+				title: project.projectTitle || project.projectName,
 				subscriberCount: count,
-				siteLabel: project.projectName
+				siteLabel: project.projectTitle || project.projectName
 			});
 			continue;
 		}
 		for (const row of rows) {
 			forms.push({
 				id: `${project.projectId}:${asString(row.id)}`,
-				title: asString(row.title) || project.projectName,
+				title: asString(row.title) || project.projectTitle || project.projectName,
 				subscriberCount: count,
-				siteLabel: project.projectName
+				siteLabel: project.projectTitle || project.projectName
 			});
 		}
 	}
@@ -508,6 +509,83 @@ export function getCampaignJob(plugin: FridayPlugin, id: string): CampaignJobDet
 	if (job) return snapshotJob(job);
 	void plugin;
 	return null;
+}
+
+function remoteCampaignJob(plugin: FridayPlugin, detail: WorkspaceCampaignDetail): CampaignJobDetail {
+	const campaign = detail.campaign;
+	const status = mapStatus(asString(campaign.status));
+	const hasProgress = Object.keys(detail.progress).length > 0;
+	const delivery = deliveryFrom(campaign, hasProgress ? detail.progress : undefined);
+	if (!hasProgress) delivery.failed = asNumber(campaign.bounceCount);
+	const subject = asString(campaign.subject) || studioT(plugin, 'campaigns_untitled_subject');
+	let phases: CampaignSendPhase[];
+	if (status === 'draft') {
+		phases = localizedSendPhases(plugin);
+	} else if (status === 'sending') {
+		phases = localizedSendPhases(plugin).map((phase, index) => ({
+			...phase,
+			status: index < 4 ? 'complete' : index === 4 ? 'running' : 'pending'
+		}));
+	} else {
+		phases = completedPhases(plugin, status === 'failed');
+	}
+	const percentage =
+		status === 'sending'
+			? Math.min(96, 40 + Math.round((delivery.sent / Math.max(1, delivery.total)) * 55))
+			: status === 'draft'
+				? 0
+				: 100;
+	const message =
+		status === 'sending'
+			? studioT(plugin, 'campaigns_progress_line', {
+					sent: delivery.sent,
+					total: delivery.total,
+					delivered: delivery.delivered,
+					failed: delivery.failed
+				})
+			: status === 'failed'
+				? studioT(plugin, 'campaigns_status_failed')
+				: status === 'draft'
+					? studioT(plugin, 'campaigns_status_draft')
+					: studioT(plugin, 'campaigns_complete');
+	return {
+		id: asString(campaign.id),
+		name: subject,
+		subject,
+		sourceLabel: detail.audienceNames.length ? detail.audienceNames.join(', ') : studioT(plugin, 'campaigns_audience'),
+		fromEmail: detail.fromEmail,
+		status,
+		phases,
+		percentage,
+		message,
+		delivery
+	};
+}
+
+/**
+ * Detail shown when a campaign is opened from the list.
+ * A send started in this session uses its live job; other campaigns are loaded through the core service.
+ */
+export async function loadCampaignJob(
+	plugin: FridayPlugin,
+	id: string,
+	options: { cachedOnly?: boolean; force?: boolean } = {}
+): Promise<CampaignJobDetail | null> {
+	const live = getCampaignJob(plugin, id);
+	if (live) return live;
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	const detail = await ops.getWorkspaceCampaign(
+		workspacePath(plugin),
+		id,
+		options.cachedOnly ? null : await authToken(plugin),
+		{
+			cachedOnly: options.cachedOnly === true,
+			force: options.force === true,
+			workspaceId: workspaceId(plugin)
+		}
+	);
+	return detail ? remoteCampaignJob(plugin, detail) : null;
 }
 
 export function subscribeCampaignJob(

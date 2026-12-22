@@ -14,7 +14,7 @@ import {
 	saveProductDraft,
 	verifyPaymentCredential
 } from './create-product';
-import { loadStudioResources } from './resources';
+import { loadStudioProjectResourceChoices } from './resources';
 import { authToken, manageOperations, workspacePath } from './manage-data';
 import { moneyLabel } from './studio-api';
 
@@ -94,13 +94,14 @@ export async function loadStudioStoreResources(
 	plugin: FridayPlugin,
 	projectName: string
 ): Promise<ProductResourceChoice[]> {
-	const resources = await loadStudioResources(plugin, projectName);
+	const resources = await loadStudioProjectResourceChoices(plugin, projectName);
 	return resources.map((r) => ({
 		id: r.slug,
 		slug: r.slug,
 		name: r.name,
 		pageCount: r.pageCount,
-		inProject: r.inProject !== false
+		inProject: r.inProject !== false,
+		projectTitle: r.projectTitle
 	}));
 }
 

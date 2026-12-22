@@ -10,7 +10,7 @@ import type {
 import { productPublishPhases } from '@mdfriday/ui/store-shared';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
-import { loadStudioResources } from './resources';
+import { loadStudioProjectResourceChoices, loadStudioResources } from './resources';
 import { authToken, manageOperations, workspacePath } from './manage-data';
 import { listStudioRemoteProjects } from './studio-api';
 import { listVaultImageChoices } from '../../../branding/pick-vault-image';
@@ -58,7 +58,7 @@ export async function loadCreateProductOptions(plugin?: FridayPlugin): Promise<C
 		return { resources: [], paymentConnection: null, coverImages: [] };
 	}
 	const projectName = await currentProjectName(plugin);
-	const resources = projectName ? await loadStudioResources(plugin, projectName) : [];
+	const resources = projectName ? await loadStudioProjectResourceChoices(plugin, projectName) : [];
 	return {
 		resources: resources.map(
 			(r): ProductResourceChoice => ({
@@ -66,7 +66,8 @@ export async function loadCreateProductOptions(plugin?: FridayPlugin): Promise<C
 				slug: r.slug,
 				name: r.name,
 				pageCount: r.pageCount,
-				inProject: true
+				inProject: true,
+				projectTitle: r.projectTitle
 			})
 		),
 		paymentConnection: await loadPaymentSummary(plugin),

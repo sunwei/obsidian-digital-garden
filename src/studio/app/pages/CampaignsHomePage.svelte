@@ -13,6 +13,7 @@
 	} from '@mdfriday/ui/campaigns-shared';
 	import {
 		getCampaignJob,
+		loadCampaignJob,
 		loadCachedCampaignOverview,
 		loadCampaignOverview,
 		subscribeCampaignJob
@@ -107,23 +108,58 @@
 		};
 	});
 
+	let sheetLoading = $state(false);
+	let sheetRequest = 0;
+	let sheetTimer: ReturnType<typeof setTimeout> | null = null;
+
+	async function loadSheetJob(jobId: string, request: number, force = false) {
+		try {
+			const job = await loadCampaignJob(plugin, jobId, { force });
+			if (request !== sheetRequest) return;
+			if (job || !sheetJob) sheetJob = job;
+			if (job?.status === 'sending' && sheetOpen && !getCampaignJob(plugin, jobId)) {
+				sheetTimer = setTimeout(() => void loadSheetJob(jobId, request, true), 3000);
+			}
+		} catch (error) {
+			console.log('[studio]', 'campaign-detail-load-failed', error);
+		} finally {
+			if (request === sheetRequest) sheetLoading = false;
+		}
+	}
+
 	function openSheet(jobId: string) {
 		unsubSheet?.();
+		if (sheetTimer) clearTimeout(sheetTimer);
+		sheetTimer = null;
+		const request = ++sheetRequest;
 		sheetJob = getCampaignJob(plugin, jobId);
+		sheetLoading = !sheetJob;
 		sheetOpen = true;
-		unsubSheet = subscribeCampaignJob(jobId, (job) => {
-			sheetJob = job;
-			void loadCampaignOverview(plugin).then((overview) => {
-				metrics = overview.metrics;
-				campaigns = overview.campaigns;
+		if (sheetJob) {
+			unsubSheet = subscribeCampaignJob(jobId, (job) => {
+				sheetJob = job;
+				void loadCampaignOverview(plugin).then((overview) => {
+					metrics = overview.metrics;
+					campaigns = overview.campaigns;
+				});
 			});
+			return;
+		}
+		void loadCampaignJob(plugin, jobId, { cachedOnly: true }).then((cached) => {
+			if (request !== sheetRequest || !cached || sheetJob) return;
+			sheetJob = cached;
+			sheetLoading = false;
 		});
+		void loadSheetJob(jobId, request);
 	}
 
 	$effect(() => {
 		if (!sheetOpen) {
 			unsubSheet?.();
 			unsubSheet = null;
+			sheetRequest += 1;
+			if (sheetTimer) clearTimeout(sheetTimer);
+			sheetTimer = null;
 		}
 	});
 
@@ -227,6 +263,7 @@
 <CampaignProgressSheet
 	bind:open={sheetOpen}
 	job={sheetJob}
+	loading={sheetLoading}
 	copy={progressCopy}
 	progressCopy={sendProgressCopy}
 />

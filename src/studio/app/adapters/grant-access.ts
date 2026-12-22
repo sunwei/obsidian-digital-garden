@@ -41,7 +41,8 @@ async function allResources(plugin: FridayPlugin, cachedOnly = false): Promise<A
 		slug: resource.slug,
 		name: resource.name,
 		pageCount: resource.pageCount,
-		inProject: true
+		inProject: true,
+		projectTitle: resource.projectTitle
 	}));
 }
 

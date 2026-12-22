@@ -29,6 +29,29 @@ export async function loadStudioResources(
 	return (rows ?? []).map(toItem);
 }
 
+/**
+ * Resources of one project for selection lists, each with the project's display title
+ * from its configuration (Manage / Branding).
+ */
+export async function loadStudioProjectResourceChoices(
+	plugin: FridayPlugin,
+	projectName: string
+): Promise<Array<ManageResourceItem & { projectTitle: string }>> {
+	const ops = manageOperations(plugin);
+	if (!ops) return [];
+	const rows = await ops.listProjectResources(workspacePath(plugin), projectName, await authToken(plugin));
+	return (rows ?? []).map((row) => ({
+		slug: row.slug,
+		name: row.name,
+		pageCount: row.pageCount,
+		activeKeyCount: 0,
+		inProject: true,
+		declaredIn: row.slug || null,
+		sharedKeyEnabled: false,
+		projectTitle: row.projectTitle
+	}));
+}
+
 /** Resources stored in the workspace cache, without a remote request. Null when nothing is cached. */
 export async function loadCachedStudioResources(
 	plugin: FridayPlugin,

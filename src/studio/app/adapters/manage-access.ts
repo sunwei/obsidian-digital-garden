@@ -11,7 +11,7 @@ import { studioT } from '../i18n';
 import { type AccessKeyRow as RemoteAccessKeyRow } from '../../../access/access-service';
 import { authToken, manageOperations, workspacePath } from './manage-data';
 import { loadAudiencePeople } from './audience';
-import { loadStudioResources } from './resources';
+import { loadStudioProjectResourceChoices } from './resources';
 import { formatDay } from './studio-api';
 
 function accessError(plugin: FridayPlugin, code: string | undefined, message: string | undefined, fallback: string): string {
@@ -97,7 +97,7 @@ export async function loadStudioAccessEditorOptions(
 	people: AccessPersonSuggestion[];
 }> {
 	const [resources, people] = await Promise.all([
-		loadStudioResources(plugin, projectName),
+		loadStudioProjectResourceChoices(plugin, projectName),
 		loadAudiencePeople(plugin)
 	]);
 	return {
@@ -106,7 +106,8 @@ export async function loadStudioAccessEditorOptions(
 			slug: r.slug,
 			name: r.name,
 			pageCount: r.pageCount,
-			inProject: r.inProject !== false
+			inProject: r.inProject !== false,
+			projectTitle: r.projectTitle
 		})),
 		people: people.map((p) => ({
 			id: p.id,

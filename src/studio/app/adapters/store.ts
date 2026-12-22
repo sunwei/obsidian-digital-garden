@@ -54,7 +54,8 @@ function toPageData(plugin: FridayPlugin, overview: WorkspaceStoreOverview): Sto
 			slug: resource.slug,
 			name: resource.name,
 			pageCount: resource.pageCount,
-			inProject: true
+			inProject: true,
+			projectTitle: resource.projectTitle
 		}))
 	};
 }
