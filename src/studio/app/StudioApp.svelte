@@ -491,7 +491,6 @@
 					{plugin}
 					{i18nTick}
 					onGrantAccess={() => (accessView = { name: 'grant' })}
-					onKeyAction={(action, key) => stub('key-action', { action, keyId: key.id })}
 				/>
 			{:else if isBusinessNav(nav)}
 				<section class="studio-placeholder" aria-label={t(`nav_${nav}`)}>

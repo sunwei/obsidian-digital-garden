@@ -1,3 +1,4 @@
+import { Notice } from 'obsidian';
 import type { AccessOverview } from '@mdfriday/ui/access-shared';
 import type { WorkspaceAccessKey } from '@mdfriday/core';
 import type FridayPlugin from '../../../main';
@@ -102,6 +103,7 @@ function toOverview(plugin: FridayPlugin, rows: WorkspaceAccessKey[]): AccessOve
 			assignedName: key.label,
 			grantsSummary: key.grantsSummary,
 			expiresAtLabel: key.expiresAt ? formatDay(key.expiresAt) : studioT(plugin, 'access_never'),
+			expiresAt: key.expiresAt,
 			createdAtLabel: ''
 		}))
 	};
@@ -120,4 +122,86 @@ export async function loadCachedAccessOverview(plugin: FridayPlugin): Promise<Ac
 	if (!ops) return null;
 	const keys = await ops.loadWorkspaceAccessKeys(workspacePath(plugin), null, { cachedOnly: true });
 	return keys ? toOverview(plugin, keys) : null;
+}
+
+type ActionOutcome = { ok: true } | { ok: false; message: string };
+
+function failed(plugin: FridayPlugin, message?: string): ActionOutcome {
+	return { ok: false, message: message || studioT(plugin, 'access_action_failed') };
+}
+
+async function operations(plugin: FridayPlugin) {
+	const ops = manageOperations(plugin);
+	if (!ops) return null;
+	return { ops, workspace: workspacePath(plugin), token: await authToken(plugin) };
+}
+
+/** Copy the secret of an access key to the clipboard through the core service. */
+export async function copyAccessKey(plugin: FridayPlugin, keyId: string): Promise<ActionOutcome> {
+	const context = await operations(plugin);
+	if (!context) return failed(plugin);
+	const result = await context.ops.getWorkspaceAccessKeySecret(context.workspace, keyId, context.token);
+	if (!result.ok || !result.data) return failed(plugin, result.message);
+	try {
+		await navigator.clipboard.writeText(result.data.secret);
+	} catch {
+		return failed(plugin, studioT(plugin, 'access_copy_failed'));
+	}
+	new Notice(studioT(plugin, 'access_copied'), 2500);
+	return { ok: true };
+}
+
+/** Suspend or resume an access key through the core service. */
+export async function setAccessKeySuspended(
+	plugin: FridayPlugin,
+	keyId: string,
+	suspended: boolean,
+): Promise<ActionOutcome> {
+	const context = await operations(plugin);
+	if (!context) return failed(plugin);
+	const result = await context.ops.setWorkspaceAccessKeyStatus(
+		context.workspace,
+		keyId,
+		context.token,
+		suspended ? 'paused' : 'active',
+	);
+	if (!result.ok) return failed(plugin, result.message);
+	new Notice(studioT(plugin, suspended ? 'access_suspended_notice' : 'access_resumed_notice'), 2500);
+	return { ok: true };
+}
+
+/** Set a new expiration date (YYYY-MM-DD) for an access key through the core service. */
+export async function extendAccessKey(
+	plugin: FridayPlugin,
+	keyId: string,
+	expiresOn: string,
+): Promise<ActionOutcome> {
+	const context = await operations(plugin);
+	if (!context) return failed(plugin);
+	const result = await context.ops.extendWorkspaceAccessKey(context.workspace, keyId, context.token, expiresOn);
+	if (!result.ok) return failed(plugin, result.message);
+	new Notice(studioT(plugin, 'access_extended_notice'), 2500);
+	return { ok: true };
+}
+
+/** Replace an access key with a new key through the core service and return the new secret. */
+export async function reissueAccessKey(
+	plugin: FridayPlugin,
+	keyId: string,
+): Promise<{ ok: true; secret: string; secretGrouped: string } | { ok: false; message: string }> {
+	const context = await operations(plugin);
+	if (!context) return failed(plugin) as { ok: false; message: string };
+	const result = await context.ops.reissueWorkspaceAccessKey(context.workspace, keyId, context.token);
+	if (!result.ok || !result.data) return failed(plugin, result.message) as { ok: false; message: string };
+	return { ok: true, secret: result.data.secret, secretGrouped: result.data.secretGrouped };
+}
+
+/** Revoke an access key through the core service. */
+export async function revokeAccessKey(plugin: FridayPlugin, keyId: string): Promise<ActionOutcome> {
+	const context = await operations(plugin);
+	if (!context) return failed(plugin);
+	const result = await context.ops.revokeWorkspaceAccessKey(context.workspace, keyId, context.token);
+	if (!result.ok) return failed(plugin, result.message);
+	new Notice(studioT(plugin, 'access_revoked_notice'), 2500);
+	return { ok: true };
 }
