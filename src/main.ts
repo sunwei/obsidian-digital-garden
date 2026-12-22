@@ -23,7 +23,6 @@ import {createObsidianHttpClient, createObsidianIdentityHttpClient} from './http
 import {ObsidianDnsTransport} from './dns/obsidian-dns-transport';
 import {createDnsCredentialBackends, type DnsCredentialIndexEntry} from './dns/dns-credential-backends';
 import {LicenseStateManager} from './services/licenseState';
-import {takePendingSiteApply} from './services/pending-site-apply';
 import {ProjectServiceManager} from './services/project';
 import {
 	deletePathConfigKey,
@@ -33,8 +32,6 @@ import {
 	projectPrimaryVaultPath,
 	remapPathAfterRename,
 } from './services/project-path';
-import {allowFollow, type SelectionOrigin} from './selection/follow-policy';
-import type {ProgressUpdate, ProjectState, PublishProgressUpdate, SiteEventData, SiteEventType} from './types/events';
 import {normalizePublishMethod} from './types/publish';
 import {resolveDefaultTheme, shouldUseInternalRenderer} from './utils/theme';
 import {buildInitialProjectConfig} from './services/initial-project-config';
@@ -48,53 +45,13 @@ import {
 	resolveAccountBaseUrl,
 } from './cloudflare-env';
 import {registerMdfridayApiBaseUrl, setMdfridayClientVersion} from './mdfriday-client';
-import {openSubscriberExportPicker} from './subscribe/subscribe-service';
-import {NewsletterComposerModal} from './newsletter/newsletter-composer-modal';
-import {NewsletterSetupModal} from './settings/newsletter/newsletter-setup-modal';
-import {activateStudioView, registerStudio, STUDIO_ONLY} from './studio';
+import {activateStudioView, registerStudio} from './studio';
 import {studioT} from './studio/app/i18n';
-
-// PC-only module types (dynamically imported)
-import type {Site} from "./site";
 
 /** Factories not exported as classes — infer service instance types. */
 type FoundryModule = typeof import('@mdfriday/core');
 type ObsidianWorkspaceService = ReturnType<FoundryModule['createObsidianWorkspaceService']>;
 type ObsidianProjectConfigService = ReturnType<FoundryModule['createObsidianProjectConfigService']>;
-
-/** Site.svelte handle registered via registerSiteComponent. */
-export interface SiteComponentHandle {
-	initialize?: (projectState: ProjectState, epoch?: number) => void | Promise<void>;
-	updateBuildProgress?: (progress: ProgressUpdate) => void;
-	updatePublishProgress?: (progress: PublishProgressUpdate | Record<string, unknown>) => void;
-	onBuildComplete?: (result: unknown) => void;
-	onBuildError?: (error: unknown) => void;
-	onPreviewStarted?: (result: unknown) => void;
-	onPreviewError?: (error: unknown) => void;
-	onPreviewStopped?: () => void;
-	onPublishComplete?: (result: { url?: string; baseURL?: string; [key: string]: unknown }) => void;
-	onPublishError?: (error: unknown, code?: unknown) => void;
-	onAccountUpdated?: (info?: {
-		success?: boolean;
-		plan?: string;
-		kind?: string;
-		source?: string;
-	}) => void;
-	onConnectionTestSuccess?: (message: unknown) => void;
-	onConnectionTestError?: (error: unknown) => void;
-	setSitePath?: (path: string) => void;
-	startPreviewAndWait?: () => Promise<boolean>;
-	startPublish?: () => Promise<void>;
-	applyDefaultsAndPublish?: () => Promise<void>;
-	clearAllContent?: () => void;
-	followSelection?: (folder: TFolder | null, file: TFile | null) => void;
-	notifyTargetsChanged?: () => void;
-	openAccountFromGrowth?: () => void | Promise<void>;
-	enableAutoPublish?: () => void;
-}
-
-// Export view type for dynamic import
-export const FRIDAY_SERVER_VIEW_TYPE = 'MDFriday_Garden';
 
 export type StoreProfileSocial = { id: string; link: string };
 
@@ -246,7 +203,6 @@ export default class FridayPlugin extends Plugin {
 	i18n: I18nService
 	
 	// PC-only services (optional, only loaded on desktop)
-	site?: Site
 	workspaceService?: ObsidianWorkspaceService
 	// Foundry services
 	foundryProjectService?: ObsidianProjectService | null
@@ -271,37 +227,15 @@ export default class FridayPlugin extends Plugin {
 	// Current project name for tracking
 	currentProjectName?: string | null
 	/**
-	 * Bumped on every openOrFollowSelection so stale async applies
-	 * (previous file) cannot overwrite the newer target's UI state.
-	 */
-	selectionEpoch: number = 0
-	/**
-	 * Why the current target is showing.
-	 * explicit targets stay put when the editor or the panel itself takes focus.
-	 * follow targets track notes the user opens. Null means the panel has no committed target.
-	 */
-	selectionOrigin: SelectionOrigin | null = null
-	/**
 	 * Bumped in applyCloudflareEnv so Svelte UIs re-read Account/API URLs
 	 * (settings field mutation alone does not trigger `$:`).
 	 */
 	cloudflareEnvEpoch: number = 0
 	
-	// Site.svelte component reference (for new event-driven architecture)
-	siteComponent?: SiteComponentHandle
 	studioComponent?: {
 		onAccountUpdated?: () => void | Promise<void>;
-		openApp?: (request: { name: string; preview: boolean }) => void | Promise<void>;
+		openApp?: (request: { name: string; preview: boolean; publish?: boolean }) => void | Promise<void>;
 	}
-
-	/**
-	 * If apply ran before Site.svelte onMount registered the handle, keep the
-	 * latest ProjectState and flush it from registerSiteComponent.
-	 */
-	private pendingSiteApply: { state: ProjectState; epoch?: number } | null = null
-	
-	// Project initialization flag (prevents auto-save during project open/create)
-	isProjectInitializing: boolean = false
 
 	/** Pending Turnstile deep-link waiter (staging/prod guest challenge). */
 	private turnstileWaiter: {
@@ -363,12 +297,6 @@ export default class FridayPlugin extends Plugin {
 									`Account refresh failed: ${r.error}`,
 						5000,
 					);
-					this.siteComponent?.onAccountUpdated?.({
-						success: r.success,
-						plan: r.plan,
-						kind: r.kind,
-						source: event === 'upgrade' ? 'upgrade' : 'claim',
-					});
 					void this.studioComponent?.onAccountUpdated?.();
 				}
 			}
@@ -414,62 +342,20 @@ export default class FridayPlugin extends Plugin {
 	 * Initialize desktop-only features
 	 */
 	private async initDesktopFeatures(): Promise<void> {
-		const [
-			{ default: ServerView },
-			{ Site },
-			{ themeApiService },
-		] = await Promise.all([
-			import('./server'),
-			import('./site'),
-			import('./theme/themeApiService'),
-		]);
-		
-		await Promise.all([
-			import('./styles/mdf-tokens.css'),
-			import('./styles/apple-panel.css'),
-			import('./styles/capability-sections.css'),
-			import('./styles/mdf-data-table.css'),
-		]);
+		const { themeApiService } = await import('./theme/themeApiService');
+		await import('./styles/mdf-tokens.css');
 		
 		this.themeApiService = themeApiService;
-		this.site = new Site(this);
 
 		await this.initializeWorkspace();
 
 		registerStudio(this);
 
-		if (!STUDIO_ONLY) {
-			try {
-				this.registerView(FRIDAY_SERVER_VIEW_TYPE, leaf => new ServerView(leaf, this));
-			} catch {
-				console.error('[Friday] View already registered, skipping');
-			}
-
-			// Focusing the publish panel is not a new target. Seed only when nothing is selected.
-			this.registerEvent(
-				this.app.workspace.on('active-leaf-change', (leaf) => {
-					if (leaf?.view?.getViewType() !== FRIDAY_SERVER_VIEW_TYPE) return;
-					void this.syncPanelToActiveFile();
-				}),
-			);
-		} else {
-			console.log('[studio]', 'legacy ServerView disabled');
-		}
-
-		// Register context menu: folders publish as Digital Garden; markdown notes can send as newsletter.
+		// Folder context menu: open in MDFriday Digital Garden, or publish with it.
 		this.registerEvent(
 			this.app.workspace.on('file-menu', (menu, file) => {
 				if (file instanceof TFolder) {
 					this.addPublishMenuItems(menu, file);
-				} else if (file instanceof TFile && file.extension === 'md') {
-					menu.addItem((item) => {
-						item
-							.setTitle('Send as newsletter')
-							.setIcon('mail')
-							.onClick(() => {
-								new NewsletterComposerModal(this, file).open();
-							});
-					});
 				}
 			})
 		);
@@ -495,14 +381,6 @@ export default class FridayPlugin extends Plugin {
 		});
 
 		this.addCommand({
-			id: 'export-subscribers',
-			name: this.i18n.t('ui.subscribe_command_export'),
-			callback: () => {
-				void openSubscriberExportPicker(this);
-			},
-		});
-
-		this.addCommand({
 			id: 'quick-publish',
 			name: this.i18n.t('menu.publish_to_web'),
 			callback: () => {
@@ -512,27 +390,6 @@ export default class FridayPlugin extends Plugin {
 					return;
 				}
 				void this.publishToWeb(folder);
-			},
-		});
-
-		this.addCommand({
-			id: 'send-as-newsletter',
-			name: 'Send current note as newsletter',
-			callback: () => {
-				const file = this.app.workspace.getActiveFile();
-				if (!file || file.extension !== 'md') {
-					new Notice('Open a Markdown note first to send it as a newsletter.', 3000);
-					return;
-				}
-				new NewsletterComposerModal(this, file).open();
-			},
-		});
-
-		this.addCommand({
-			id: 'newsletter-settings',
-			name: 'Manage newsletter email settings',
-			callback: () => {
-				new NewsletterSetupModal(this).open();
 			},
 		});
 	}
@@ -546,12 +403,8 @@ export default class FridayPlugin extends Plugin {
 				.setTitle(this.i18n.t('menu.open_in_mdfriday'))
 				.setIcon(FRIDAY_ICON)
 				.onClick(async () => {
-					if (STUDIO_ONLY) {
-						console.log('[studio]', 'open-in-mdfriday', folder.path);
-						await this.openStudioAppFromFolder(folder);
-						return;
-					}
-					await this.openOrFollowSelection(folder, null, { createIfMissing: true });
+					console.log('[studio]', 'open-in-mdfriday', folder.path);
+					await this.openStudioAppFromFolder(folder);
 				});
 		});
 	}
@@ -753,209 +606,6 @@ export default class FridayPlugin extends Plugin {
 		console.debug('[MDFriday Digital Garden] Mobile init skipped (desktop-only plugin).');
 	}
 
-	async openPublishPanel(folder: TFolder | null, file: TFile | null) {
-		if (STUDIO_ONLY) {
-			console.log('[studio]', 'open-publish-panel', folder?.path ?? file?.path ?? null);
-			await activateStudioView(this);
-			return;
-		}
-		await this.openOrFollowSelection(folder, file, { createIfMissing: true });
-	}
-
-	/**
-	 * Panel focus may seed an empty publish target from the active note.
-	 * It never replaces a folder or note the user already chose.
-	 */
-	async syncPanelToActiveFile(): Promise<void> {
-		if (this.isProjectInitializing) return;
-		const contents = this.site?.getCurrentContents?.() ?? [];
-		const currentPath = contents[0]?.file?.path ?? contents[0]?.folder?.path ?? null;
-		if (!allowFollow(this.selectionOrigin, { type: 'panel-focused', hasTarget: !!currentPath })) {
-			return;
-		}
-		const file = this.app.workspace.getActiveFile();
-		if (!(file instanceof TFile) || file.extension !== 'md') return;
-		await this.openOrFollowSelection(null, file, {
-			createIfMissing: false,
-			reveal: false,
-			origin: 'follow',
-		});
-	}
-
-	/**
-	 * Open or soft-follow a vault selection in the publish sidebar.
-	 * createIfMissing=false (file-open): update UI only; load existing project if path matches.
-	 * createIfMissing=true (menu / publish): create local Foundry project when needed.
-	 * reveal defaults to createIfMissing — soft-follow never pops the sidebar.
-	 */
-	async openOrFollowSelection(
-		folder: TFolder | null,
-		file: TFile | null,
-		opts: { createIfMissing: boolean; reveal?: boolean; origin?: SelectionOrigin | 'preserve' },
-	) {
-		const reveal = opts.reveal ?? opts.createIfMissing;
-
-		if (reveal) {
-			const rightSplit = this.app.workspace.rightSplit;
-			if (!rightSplit) {
-				return;
-			}
-			if (rightSplit.collapsed) {
-				rightSplit.expand();
-			}
-		}
-
-		const vaultPath = normalizeVaultPath(folder?.path ?? file?.path ?? null);
-		if (!vaultPath) {
-			console.warn('Unable to determine vault path');
-			return;
-		}
-
-		const origin = opts.origin ?? 'explicit';
-		if (origin !== 'preserve') {
-			this.selectionOrigin = origin;
-		}
-		const epoch = ++this.selectionEpoch;
-
-		const existingByPath = await this.findLocalProjectByVaultPath(vaultPath);
-		if (epoch !== this.selectionEpoch) return;
-
-		if (existingByPath) {
-			await this.mountAndApplyFoundryProject(existingByPath, folder, file, epoch, reveal);
-			return;
-		}
-
-		if (!opts.createIfMissing) {
-			this.currentProjectName = null;
-			if (this.siteComponent?.followSelection) {
-				this.siteComponent.followSelection(folder, file);
-			} else {
-				this.site.clearAllContent(true);
-				this.site.replaceSelection(folder, file);
-			}
-			this.siteComponent?.notifyTargetsChanged?.();
-			return;
-		}
-
-		const projectName = this.getProjectNameFromSelection(folder, file);
-		if (!projectName) {
-			console.warn('Unable to determine project name');
-			return;
-		}
-
-		// Fallback: same basename project (legacy) when path not indexed yet
-		const existingProject = await this.getFoundryProject(projectName);
-		if (epoch !== this.selectionEpoch) return;
-
-		if (existingProject) {
-			const primary = projectPrimaryVaultPath(this, existingProject);
-			if (primary && !pathsEqual(primary, vaultPath)) {
-				// Basename collision with a different path — create a distinct project name
-				const uniqueName = this.uniqueProjectNameForPath(vaultPath, projectName);
-				const created = await this.createFoundryProject(uniqueName, folder, file);
-				if (epoch !== this.selectionEpoch) return;
-				if (created) {
-					const newProject = await this.getFoundryProject(uniqueName);
-					if (epoch !== this.selectionEpoch) return;
-					if (newProject) {
-						await this.mountAndApplyFoundryProject(newProject, folder, file, epoch, reveal);
-						return;
-					}
-				}
-			} else {
-				await this.mountAndApplyFoundryProject(existingProject, folder, file, epoch, reveal);
-				return;
-			}
-		} else {
-			const created = await this.createFoundryProject(projectName, folder, file);
-			if (epoch !== this.selectionEpoch) return;
-			if (created) {
-				const newProject = await this.getFoundryProject(projectName);
-				if (epoch !== this.selectionEpoch) return;
-				if (newProject) {
-					await this.mountAndApplyFoundryProject(newProject, folder, file, epoch, reveal);
-					return;
-				}
-				console.error('[Friday] Failed to retrieve newly created project');
-			}
-		}
-
-		if (epoch !== this.selectionEpoch) return;
-		if (reveal) {
-			await this.activateView();
-		}
-		this.siteComponent?.notifyTargetsChanged?.();
-	}
-
-	/**
-	 * Ensure Site.svelte has registered, then apply Foundry config into the panel.
-	 * Order matters: activateView (mount) → wait for registerSiteComponent → initialize.
-	 */
-	private async mountAndApplyFoundryProject(
-		project: ObsidianProjectInfo,
-		folder: TFolder | null,
-		file: TFile | null,
-		epoch: number,
-		reveal: boolean,
-	): Promise<void> {
-		if (epoch !== this.selectionEpoch) return;
-
-		const ready = await this.ensureSiteReadyForApply(reveal);
-		if (epoch !== this.selectionEpoch) return;
-
-		this.isProjectInitializing = true;
-		try {
-			this.site.clearAllContent(true);
-			await this.applyFoundryProjectToPanel(project, folder, file, epoch, { siteReady: ready });
-		} finally {
-			this.isProjectInitializing = false;
-		}
-		if (epoch !== this.selectionEpoch) return;
-
-		if (reveal) {
-			await this.activateView();
-		}
-		this.siteComponent?.notifyTargetsChanged?.();
-	}
-
-	/** Open the Garden leaf when needed, then wait until Site.svelte registers. */
-	private async ensureSiteReadyForApply(reveal: boolean): Promise<boolean> {
-		if (this.siteComponent?.initialize) return true;
-		if (reveal || this.isViewOpen()) {
-			await this.activateView();
-			return this.waitForSiteComponent();
-		}
-		// Soft-follow with panel closed: brief wait only (do not force-open).
-		return this.waitForSiteComponent(250);
-	}
-
-	async waitForSiteComponent(timeoutMs = 2000): Promise<boolean> {
-		const start = Date.now();
-		while (!this.siteComponent?.initialize) {
-			if (Date.now() - start > timeoutMs) return false;
-			await new Promise((r) => window.setTimeout(r, 16));
-		}
-		return true;
-	}
-
-	/**
-	 * Ensure a local Foundry project exists for the current sidebar selection (preview/publish).
-	 * Does not trust a stale currentProjectName alone — verifies the project is loadable
-	 * (registry heal on load recovers orphans; if still missing, recreates from selection).
-	 */
-	async ensureProjectForSelection(): Promise<boolean> {
-		if (this.currentProjectName) {
-			const existing = await this.getFoundryProject(this.currentProjectName);
-			if (existing) return true;
-			this.currentProjectName = null;
-		}
-		const contents = this.site.getCurrentContents();
-		const first = contents[0];
-		if (!first) return false;
-		await this.openOrFollowSelection(first.folder, first.file, { createIfMissing: true, origin: 'preserve' });
-		return !!this.currentProjectName;
-	}
-
 	private uniqueProjectNameForPath(vaultPath: string, baseName: string): string {
 		const safe = vaultPath.replace(/[\\/]/g, '__').replace(/\.md$/i, '');
 		return safe.length > 0 ? safe : baseName;
@@ -1007,267 +657,6 @@ export default class FridayPlugin extends Plugin {
 			console.error('[Friday] Error getting project:', error);
 		}
 		return null;
-	}
-
-	/**
-	 * Register Site component
-	 */
-	/**
-	 * Register Site.svelte component for direct method calls
-	 * Part of new event-driven architecture
-	 */
-	registerSiteComponent(component: SiteComponentHandle) {
-		this.siteComponent = component;
-		const pending = takePendingSiteApply(this.pendingSiteApply, this.selectionEpoch);
-		this.pendingSiteApply = null;
-		if (!pending || !component.initialize) return;
-		void component.initialize(pending.state, pending.epoch);
-	}
-
-	/** Clear the handle when Site.svelte unmounts (avoid calling a destroyed instance). */
-	unregisterSiteComponent(component?: SiteComponentHandle) {
-		if (component && this.siteComponent !== component) return;
-		this.siteComponent = undefined;
-	}
-
-	/**
-	 * Handle Site component events
-	 */
-	async handleSiteEvent<T extends SiteEventType>(
-		type: T,
-		data: SiteEventData[T]
-	): Promise<void> {
-		switch (type) {
-			case 'initialized':
-				await this.onSiteInitialized(data as SiteEventData['initialized']);
-				break;
-
-			case 'configChanged':
-				await this.onConfigChanged(data as SiteEventData['configChanged']);
-				break;
-
-			case 'buildRequested':
-				await this.onBuildRequested(data as SiteEventData['buildRequested']);
-				break;
-
-			case 'previewRequested':
-				await this.onPreviewRequested(data as SiteEventData['previewRequested']);
-				break;
-
-			case 'publishRequested':
-				await this.onPublishRequested(data as SiteEventData['publishRequested']);
-				break;
-
-			case 'buildAndPublishRequested':
-				await this.onBuildAndPublishRequested(
-					data as SiteEventData['buildAndPublishRequested'],
-				);
-				break;
-
-			case 'testConnection':
-				await this.onTestConnection(data as SiteEventData['testConnection']);
-				break;
-
-			case 'stopPreview':
-				await this.onStopPreview(data as SiteEventData['stopPreview']);
-				break;
-		}
-	}
-
-	// ==================== Event Handlers ====================
-
-	private async onSiteInitialized(data: SiteEventData['initialized']) {}
-
-	private async onConfigChanged(data: SiteEventData['configChanged']) {
-		if (!this.currentProjectName || !this.projectServiceManager) {
-			return;
-		}
-
-		// Save configuration to Foundry
-		const success = await this.projectServiceManager.saveConfig(
-			this.currentProjectName,
-			data.key,
-			data.value
-		);
-
-		if (!success) {
-			console.error(`Failed to save configuration: ${data.key}`);
-		}
-	}
-
-	private async onBuildRequested(data: SiteEventData['buildRequested']) {
-		if (!this.projectServiceManager) {
-			return;
-		}
-
-		// Create progress callback
-		const onProgress = (progress: ProgressUpdate) => {
-			// Send progress updates to Site component
-			this.siteComponent?.updateBuildProgress?.(progress);
-		};
-
-		// Execute build
-		const result = await this.projectServiceManager.build(
-			data.projectName,
-			onProgress
-		);
-
-		if (result.success) {
-			this.siteComponent?.onBuildComplete?.(result);
-		} else {
-			this.siteComponent?.onBuildError?.(result.error);
-		}
-	}
-
-	private async onPreviewRequested(data: SiteEventData['previewRequested']) {
-		if (!this.projectServiceManager) {
-			return;
-		}
-
-		const { projectName, port, renderer, publishConfig } = data;
-
-		const onProgress = (progress: ProgressUpdate) => {
-			if (
-				publishConfig &&
-				(progress.phase === 'publishing' || progress.phase === 'publish-success')
-			) {
-				if (progress.phase === 'publish-success') {
-					this.siteComponent?.onPublishComplete?.({
-						url: progress.data?.publishUrl,
-					});
-					return;
-				}
-				this.siteComponent?.updatePublishProgress?.({
-					phase: progress.phase === 'publishing' ? 'uploading' : 'complete',
-					percentage: progress.percentage ?? 0,
-					message: progress.message,
-				});
-				return;
-			}
-			this.siteComponent?.updateBuildProgress?.(progress);
-		};
-
-		const result = await this.projectServiceManager.startPreview(
-			projectName,
-			{ port, renderer, onProgress, publishConfig }
-		);
-
-		if (result.success) {
-			if (result.publishUrl) {
-				this.siteComponent?.onPublishComplete?.({ url: result.publishUrl });
-			} else {
-				this.siteComponent?.onPreviewStarted?.(result);
-			}
-		} else {
-			if (publishConfig) {
-				this.siteComponent?.onPublishError?.(
-					result.error || 'Publish failed',
-					(result as { code?: string }).code,
-				);
-			} else {
-				this.siteComponent?.onPreviewError?.(result.error);
-			}
-		}
-	}
-
-	private async onBuildAndPublishRequested(
-		data: SiteEventData['buildAndPublishRequested'],
-	) {
-		if (!this.projectServiceManager) {
-			return;
-		}
-
-		const onProgress = (progress: ProgressUpdate | PublishProgressUpdate) => {
-			// Single progress bar under Publish button owns the whole pipeline
-			if (
-				'phase' in progress &&
-				(progress.phase === 'building' || progress.phase === 'build-success')
-			) {
-				this.siteComponent?.updateBuildProgress?.(progress);
-				if (this.siteComponent?.updatePublishProgress) {
-					const pct =
-						progress.phase === 'build-success'
-							? 40
-							: Math.min(40, (progress.percentage ?? 0) * 0.4);
-					this.siteComponent.updatePublishProgress({
-						phase: 'scanning',
-						percentage: pct,
-						message: progress.message,
-					});
-				}
-			} else {
-				this.siteComponent?.updatePublishProgress?.(progress);
-			}
-		};
-
-		const result = await this.projectServiceManager.buildAndPublishCloudflare(
-			data.projectName,
-			{ onProgress, skipBuild: !!data.skipBuild },
-		);
-
-		if (result.success) {
-			this.siteComponent?.onPublishComplete?.(result);
-			if (result.baseURL && this.siteComponent?.setSitePath) {
-				this.siteComponent.setSitePath(result.baseURL);
-			}
-		} else {
-			this.siteComponent?.onPublishError?.(result.error || 'Publish failed', result.code);
-		}
-	}
-
-	private async onPublishRequested(data: SiteEventData['publishRequested']) {
-		if (!this.projectServiceManager) {
-			return;
-		}
-
-		const { projectName, method, config } = data;
-
-		// Create progress callback
-		const onProgress = (progress: PublishProgressUpdate) => {
-			// Send progress updates to Site component
-			this.siteComponent?.updatePublishProgress?.(progress);
-		};
-
-		// Execute publish
-		const result = await this.projectServiceManager.publish(
-			projectName,
-			{ method, config, onProgress }
-		);
-
-		if (result.success) {
-			this.siteComponent?.onPublishComplete?.(result);
-		} else {
-			this.siteComponent?.onPublishError?.(result.error, result.code);
-		}
-	}
-
-	private async onTestConnection(data: SiteEventData['testConnection']) {
-		if (!this.projectServiceManager) {
-			return;
-		}
-
-		const result = await this.projectServiceManager.testConnection(
-			data.projectName,
-			data.config
-		);
-
-		if (result.success) {
-			this.siteComponent?.onConnectionTestSuccess?.(result.message);
-		} else {
-			this.siteComponent?.onConnectionTestError?.(result.error);
-		}
-	}
-
-	private async onStopPreview(data: SiteEventData['stopPreview']) {
-		if (!this.projectServiceManager) {
-			return;
-		}
-
-		const success = await this.projectServiceManager.stopPreview(data.projectName);
-
-		if (success) {
-			this.siteComponent?.onPreviewStopped?.();
-		}
 	}
 
 	// ==================== Project Management ====================
@@ -1366,15 +755,19 @@ export default class FridayPlugin extends Plugin {
 		return null;
 	}
 
-	/** Open Studio on the agent page for a folder, creating its project when needed, and preview it. */
-	async openStudioAppFromFolder(folder: TFolder): Promise<void> {
+	/**
+	 * Open Studio on the agent page for a folder, creating its project when needed.
+	 * Opening starts the local preview. Publishing skips the local preview and publishes directly.
+	 */
+	async openStudioAppFromFolder(folder: TFolder, options: { publish?: boolean } = {}): Promise<void> {
 		const result = await this.ensureStudioAppForFolder(folder);
 		await activateStudioView(this);
 		if (!result.ok) {
 			new Notice(studioT(this, 'apps_create_failed'));
 			return;
 		}
-		const request = { name: result.name, preview: true };
+		const publish = options.publish === true;
+		const request = { name: result.name, preview: !publish, publish };
 		if (this.studioComponent?.openApp) {
 			await this.studioComponent.openApp(request);
 		} else {
@@ -1382,7 +775,7 @@ export default class FridayPlugin extends Plugin {
 		}
 	}
 
-	pendingStudioApp: { name: string; preview: boolean } | null = null;
+	pendingStudioApp: { name: string; preview: boolean; publish?: boolean } | null = null;
 
 	private async createFoundryProject(projectName: string, folder: TFolder | null, file: TFile | null): Promise<boolean> {
 		try {
@@ -1489,20 +882,6 @@ export default class FridayPlugin extends Plugin {
 	}
 
 	/**
-	 * 从路径字符串获取 TFolder 对象
-	 */
-	private getFolderFromPath(absolutePath: string): TFolder | null {
-		const relativePath = this.getVaultRelativePath(absolutePath);
-		const abstractFile = this.app.vault.getAbstractFileByPath(relativePath);
-		
-		if (abstractFile instanceof TFolder) {
-			return abstractFile;
-		}
-		
-		return null;
-	}
-
-	/**
 	 * 从扫描结果生成 languages 配置
 	 */
 	private generateLanguagesConfig(scanResult: ObsidianFolderStructureInfo): Record<string, unknown> {
@@ -1536,185 +915,6 @@ export default class FridayPlugin extends Plugin {
 	}
 
 	/**
-	 * Apply existing Foundry project configuration to panel
-	 * Uses new architecture: Main.ts as Controller, Site.svelte as View
-	 */
-	private async applyFoundryProjectToPanel(
-		project: ObsidianProjectInfo,
-		folder: TFolder | null,
-		file: TFile | null,
-		epoch?: number,
-		opts?: { siteReady?: boolean },
-	) {
-		if (!this.foundryProjectConfigService) {
-			return;
-		}
-		const stillCurrent = () => epoch === undefined || epoch === this.selectionEpoch;
-
-		try {
-			if (!stillCurrent()) return;
-
-			// Step 1: Set current project name FIRST before any operations
-			this.currentProjectName = project.name;
-
-			// Step 2: Load content based on project type (clear first so links can re-init)
-			this.site.clearAllContent(true);
-			await this.loadExistingProjectContent(project);
-			if (!stillCurrent()) return;
-
-			// First open (no publish yet): still seed content from the selection so
-			// local preview works without requiring a prior publish.
-			if (!this.site.hasContent() && (folder || file)) {
-				this.site.replaceSelection(folder, file);
-			}
-
-			// Step 3: Get complete project configuration from Foundry
-			if (!this.projectServiceManager) {
-				console.error('[Friday] ProjectServiceManager not available');
-				return;
-			}
-
-			const config = await this.projectServiceManager.getConfig(project.name);
-			if (!stillCurrent()) return;
-
-			// Step 4: Prepare complete ProjectState
-			const projectState: ProjectState = {
-				name: project.name,
-				path: project.path,
-				folder,
-				file,
-				config,
-				status: 'active',
-			};
-
-			// Step 5: Call Site.svelte's initialize method (NEW ARCHITECTURE)
-			if (this.siteComponent?.initialize) {
-				this.pendingSiteApply = null;
-				await this.siteComponent.initialize(projectState, epoch);
-			} else {
-				this.pendingSiteApply = { state: projectState, epoch };
-				if (opts?.siteReady === false) {
-					console.error(
-						'[Friday] Site component not registered - queued configuration until sidebar mounts',
-					);
-				} else {
-					console.error(
-						'[Friday] Site component not registered - cannot apply configuration',
-					);
-				}
-			}
-		} catch (error) {
-			if (!stillCurrent()) return;
-			console.error('[Friday] Error applying project to panel:', error);
-			// Fallback: at least initialize content
-			this.site.initializeContent(folder, file);
-		}
-	}
-
-	/**
-	 * Resolve a Foundry source path against the vault.
-	 * Foundry stores absolute paths; fall back to the path as-is when needed.
-	 */
-	private resolveVaultAbstractFile(sourcePath: string | undefined | null): TAbstractFile | null {
-		if (!sourcePath) {
-			return null;
-		}
-		const candidates = [
-			this.getVaultRelativePath(sourcePath),
-			sourcePath,
-		];
-		for (const candidate of candidates) {
-			const abstractFile = this.app.vault.getAbstractFileByPath(candidate);
-			if (abstractFile) {
-				return abstractFile;
-			}
-		}
-		return null;
-	}
-
-	/**
-	 * Load content from existing project's contentLinks, fileLink and staticLink
-	 */
-	private async loadExistingProjectContent(project: ObsidianProjectInfo) {
-		let contentLoaded = false;
-		
-		// Load content links (for folder-based projects)
-		if (project.contentLinks && project.contentLinks.length > 0) {
-			for (let i = 0; i < project.contentLinks.length; i++) {
-				const contentLink = project.contentLinks[i];
-				const abstractFile = this.resolveVaultAbstractFile(contentLink.sourcePath);
-
-				if (!abstractFile) {
-					console.warn(`[Friday] Content path not found: ${contentLink.sourcePath}`);
-					continue;
-				}
-
-				let contentFolder: TFolder | null = null;
-				let contentFile: TFile | null = null;
-
-				if (abstractFile instanceof TFolder) {
-					contentFolder = abstractFile;
-				} else if (abstractFile instanceof TFile && abstractFile.extension === 'md') {
-					contentFile = abstractFile;
-				}
-
-				if (i === 0) {
-					// First content: initialize with language
-					this.site.initializeContentWithLanguage(
-						contentFolder,
-						contentFile,
-						contentLink.languageCode
-					);
-				} else {
-					// Additional contents: add with language
-					this.site.addLanguageContentWithCode(
-						contentFolder,
-						contentFile,
-						contentLink.languageCode
-					);
-				}
-			}
-			contentLoaded = true;
-		}
-		
-		// Load single file (for file-based projects)
-		if (project.fileLink) {
-			const abstractFile = this.resolveVaultAbstractFile(project.fileLink.sourcePath);
-			
-			if (abstractFile instanceof TFile && abstractFile.extension === 'md') {
-				// Use project's language configuration, default to 'en' if not set
-				const language = project.language || 'en';
-				this.site.initializeContentWithLanguage(
-					null,
-					abstractFile,
-					language
-				);
-				contentLoaded = true;
-			} else if (!abstractFile) {
-				console.warn(`[Friday] File path not found: ${project.fileLink.sourcePath}`);
-			} else {
-				console.warn(`[Friday] Invalid file type for fileLink: ${project.fileLink.sourcePath}`, abstractFile);
-			}
-		}
-		
-		// If no content was loaded, log a warning
-		if (!contentLoaded) {
-			console.warn('[Friday] No content links or file link found in project');
-		}
-
-		// Load static link
-		if (project.staticLink) {
-			const abstractFile = this.resolveVaultAbstractFile(project.staticLink.sourcePath);
-			
-			if (abstractFile instanceof TFolder) {
-				this.site.setSiteAssets(abstractFile);
-			} else {
-				console.warn(`[Friday] Static assets path not found or not a folder: ${project.staticLink.sourcePath}`);
-			}
-		}
-	}
-
-	/**
 	 * Get Foundry project config as a map
 	 */
 	async getFoundryProjectConfigMap(projectName: string): Promise<Record<string, unknown>> {
@@ -1737,25 +937,6 @@ export default class FridayPlugin extends Plugin {
 		return {};
 	}
 
-
-	async setSiteAssets(folder: TFolder) {
-		// Set the site assets folder
-		const success = this.site.setSiteAssets(folder);
-		
-		if (success) {
-			// Open the publish panel to show the updated assets
-			const rightSplit = this.app.workspace.rightSplit;
-			if (!rightSplit) {
-				return;
-			}
-			if (rightSplit.collapsed) {
-				rightSplit.expand();
-			}
-
-			// Use unified method to activate view
-			await this.activateView();
-		}
-	}
 
 	/**
 	 * Active file's parent folder, or the selected folder in the file explorer when available.
@@ -1780,97 +961,8 @@ export default class FridayPlugin extends Plugin {
 			return;
 		}
 
-		if (STUDIO_ONLY) {
-			console.log('[studio]', 'publish-to-web', folder.path);
-			await activateStudioView(this);
-			return;
-		}
-
-		try {
-			new Notice(this.i18n.t('messages.quick_share_starting'), 2000);
-
-			if (this.siteComponent?.clearAllContent) {
-				this.siteComponent.clearAllContent();
-			}
-
-			await this.openPublishPanel(folder, null);
-
-			await new Promise(resolve => window.setTimeout(resolve, 500));
-			await new Promise(resolve => window.setTimeout(resolve, 100));
-
-			if (this.siteComponent?.applyDefaultsAndPublish) {
-				await this.siteComponent.applyDefaultsAndPublish();
-			} else if (this.siteComponent?.startPublish) {
-				await this.siteComponent.startPublish();
-			}
-		} catch (error) {
-			console.error('Publish to web failed:', error);
-			new Notice(this.i18n.t('messages.quick_share_failed', { error: (error as Error).message }), 5000);
-		}
-	}
-
-	/**
-	 * Quick share current file — open panel and generate preview (Cloudflare path).
-	 */
-	private async quickShareCurrentFile(view: MarkdownView) {
-		if (!Platform.isDesktop) {
-			new Notice(this.i18n.t('messages.quick_share_desktop_only'));
-			return;
-		}
-
-		const file = view.file;
-		if (!file || file.extension !== 'md') {
-			new Notice(this.i18n.t('messages.no_markdown_file'), 3000);
-			return;
-		}
-
-		try {
-			new Notice(this.i18n.t('messages.quick_share_starting'), 2000);
-
-			if (this.siteComponent?.clearAllContent) {
-				this.siteComponent.clearAllContent();
-			}
-
-			await this.openPublishPanel(null, file);
-			await new Promise(resolve => window.setTimeout(resolve, 500));
-
-			if (this.siteComponent?.setSitePath) {
-				this.siteComponent.setSitePath('/');
-			}
-
-			await new Promise(resolve => window.setTimeout(resolve, 100));
-
-			if (this.siteComponent?.startPreviewAndWait) {
-				const previewSuccess = await this.siteComponent.startPreviewAndWait();
-				if (!previewSuccess) {
-					new Notice(this.i18n.t('messages.preview_failed_generic'), 5000);
-					return;
-				}
-			}
-
-			new Notice(this.i18n.t('messages.quick_share_ready'), 3000);
-		} catch (error) {
-			console.error('Quick share failed:', error);
-			new Notice(this.i18n.t('messages.quick_share_failed', { error: (error as Error).message }), 5000);
-		}
-	}
-
-	/**
-	 * Quick publish — one-click Cloudflare publish of the active note's parent folder.
-	 */
-	private async quickPublishToFree(_view: MarkdownView) {
-		if (!Platform.isDesktop) {
-			new Notice(this.i18n.t('messages.quick_share_desktop_only'));
-			return;
-		}
-
-		const folder = this.resolveActiveFolderForGarden();
-		if (!folder) {
-			new Notice(this.i18n.t('messages.garden_folder_only'), 3000);
-			return;
-		}
-
-		await this.publishToWeb(folder);
+		console.log('[studio]', 'publish-to-web', folder.path);
+		await this.openStudioAppFromFolder(folder, { publish: true });
 	}
 
 	private async onVaultPathRenamed(file: TAbstractFile, oldPath: string) {
@@ -1878,18 +970,6 @@ export default class FridayPlugin extends Plugin {
 		const configsChanged = migratePathConfigsOnRename(this, oldPath, newPath);
 		if (configsChanged) {
 			await this.saveSettings();
-		}
-
-		// Soft-update sidebar selection if it was pointing at the renamed path
-		const contents = this.site?.getCurrentContents?.() ?? [];
-		const current = contents[0];
-		const currentPath = current?.folder?.path ?? current?.file?.path;
-		if (currentPath && (pathsEqual(currentPath, oldPath) || normalizeVaultPath(currentPath)?.startsWith(normalizeVaultPath(oldPath) + '/'))) {
-			if (file instanceof TFile && file.extension === 'md') {
-				this.site.replaceSelection(null, file);
-			} else if (file instanceof TFolder) {
-				this.site.replaceSelection(file, null);
-			}
 		}
 
 		const matched = await this.findLocalProjectByVaultPath(oldPath);
@@ -1933,70 +1013,14 @@ export default class FridayPlugin extends Plugin {
 			}
 		}
 
-		this.siteComponent?.notifyTargetsChanged?.();
 	}
 
 	private async onVaultPathDeleted(vaultPath: string) {
 		if (deletePathConfigKey(this, vaultPath)) {
 			await this.saveSettings();
 		}
-		this.siteComponent?.notifyTargetsChanged?.();
 	}
 
-
-	// ==================== View Management Methods ====================
-	// These methods manage the Friday Service view lifecycle and ensure only one instance exists
-
-	/**
-	 * Unified method to activate/reveal Friday Service view
-	 * This should be used by all features that need to show the panel
-	 *
-	 * Behavior:
-	 * - If view exists: reveals the first instance
-	 * - If no view exists: creates a new one in the right sidebar
-	 *
-	 * @returns Promise that resolves when view is activated
-	 */
-	async activateView(): Promise<void> {
-		if (STUDIO_ONLY) {
-			await activateStudioView(this);
-			return;
-		}
-
-		const leaves = this.app.workspace.getLeavesOfType(FRIDAY_SERVER_VIEW_TYPE);
-
-		// If view exists, reveal the first one
-		if (leaves.length > 0) {
-			await this.app.workspace.revealLeaf(leaves[0]);
-			return;
-		}
-
-		// Create new view if none exists
-		const leaf = this.app.workspace.getRightLeaf(false);
-		if (leaf) {
-			await leaf.setViewState({
-				type: FRIDAY_SERVER_VIEW_TYPE,
-				active: true,
-			});
-		}
-	}
-
-	/**
-	 * Check if Friday Service view is currently open
-	 * @returns true if at least one view instance exists
-	 */
-	isViewOpen(): boolean {
-		return this.app.workspace.getLeavesOfType(FRIDAY_SERVER_VIEW_TYPE).length > 0;
-	}
-
-	/**
-	 * Get all Friday Service view leaves
-	 * Useful for advanced view management
-	 * @returns Array of WorkspaceLeaf instances
-	 */
-	getViewLeaves() {
-		return this.app.workspace.getLeavesOfType(FRIDAY_SERVER_VIEW_TYPE);
-	}
 
 	onunload() {
 		// Do not detach leaves — Obsidian restores leaf location; detaching resets it.
@@ -2031,16 +1055,6 @@ export default class FridayPlugin extends Plugin {
 			`obsidian://${OBSIDIAN_PROTOCOL_ACTION}?plugin=${OBSIDIAN_PROTOCOL_PLUGIN}&event=${intent}&status=ok`,
 		);
 		window.open(`${base}/?${q.toString()}`);
-	}
-
-	/**
-	 * Clear any local MDF Key and open Account without `key=` so the page mints a fresh user Key.
-	 * Use when the stored Key is revoked/invalid, or the user explicitly wants to sign in again.
-	 */
-	async beginRelogin(): Promise<void> {
-		this.clearMdfKey('relogin');
-		await this.saveSettings();
-		await this.openAccountInBrowser({ intent: 'claim' });
 	}
 
 	async loadSettings() {

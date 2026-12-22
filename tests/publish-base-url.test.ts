@@ -148,7 +148,7 @@ describe('ensureShareBaseUrl wiring (source contract)', () => {
 		assert.match(project, /computeShareBaseUrl\(publicBaseUrl, binding\.siteId\)/);
 	});
 
-	it('project.ts re-exports the pure helpers (HistorySection imports them from here)', () => {
+	it('project.ts re-exports the pure helpers used by Studio', () => {
 		assert.match(project, /export \{[^}]*computeShareBaseUrl[^}]*\}/);
 	});
 
@@ -156,16 +156,5 @@ describe('ensureShareBaseUrl wiring (source contract)', () => {
 		const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 		assert.match(main, /buildInitialProjectConfig\(/);
 		assert.match(project, /\.setAll\(/);
-	});
-
-	it('PublishDomainsSummaryModal does not shadow Obsidian Modal.selection', () => {
-		// Obsidian Modal.open() overwrites `this.selection` with the saved DOM text selection
-		// before calling onOpen(). Shadowing it makes `selection.domainIds` crash onOpen().
-		const modal = readFileSync(
-			new URL('../src/settings/domains/publish-domains-summary-modal.ts', import.meta.url),
-			'utf8',
-		).replace(/\/\/[^\n]*/g, '');
-		assert.doesNotMatch(modal, /\b(?:private|public|protected)\s+selection\b/);
-		assert.doesNotMatch(modal, /\bthis\.selection\b/);
 	});
 });

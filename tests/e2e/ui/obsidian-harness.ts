@@ -365,11 +365,7 @@ export async function publishGardenFolderViaUi(page: Page): Promise<string> {
 					plugins: Record<
 						string,
 						{
-							openOrFollowSelection: (
-								f: unknown,
-								file: null,
-								opts: { createIfMissing: boolean },
-							) => Promise<void>;
+							openStudioAppFromFolder: (f: unknown) => Promise<void>;
 						}
 					>;
 				};
@@ -379,16 +375,13 @@ export async function publishGardenFolderViaUi(page: Page): Promise<string> {
 		const plugin = w.app.plugins.plugins[pluginId];
 		const folder = w.app.vault.getAbstractFileByPath('Garden');
 		if (!plugin || !folder) throw new Error('plugin or Garden folder missing');
-		await plugin.openOrFollowSelection(folder, null, { createIfMissing: true });
+		await plugin.openStudioAppFromFolder(folder);
 	}, PLUGIN_ID);
 	await sleep(1000);
 
 	await leaveCommunityPluginUi(page);
 
-	const publishBtn = page
-		.locator('button.btn.btn-primary')
-		.filter({ hasText: /Publish again|Publish site|^Publish$|再次发布|发布站点|^发布$/ });
-	if ((await publishBtn.count()) === 0) {
+	{
 		await page.evaluate(async (pluginId) => {
 			const w = window as unknown as {
 				app: {
@@ -400,8 +393,6 @@ export async function publishGardenFolderViaUi(page: Page): Promise<string> {
 			const folder = w.app.vault.getAbstractFileByPath('Garden');
 			await plugin.publishToWeb(folder);
 		}, PLUGIN_ID);
-	} else {
-		await publishBtn.last().click({ force: true });
 	}
 
 	const deadline = Date.now() + 180_000;
@@ -410,22 +401,17 @@ export async function publishGardenFolderViaUi(page: Page): Promise<string> {
 		await leaveCommunityPluginUi(page);
 		const state = await page.evaluate(() => {
 			const urlText =
-				document.querySelector('.success-url-box .url, .state-result .url')?.textContent?.trim() ||
+				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
 				'';
 			const body = document.body?.innerText || '';
-			const match = body.match(/https:\/\/share\.fsky\.top\/s\/[A-Za-z0-9_-]+\/?/);
 			return {
 				urlText,
-				match: match?.[0] || '',
-				building: !!document.querySelector('.spinner'),
+				match: '',
+				building: !!document.querySelector('.mdf-live-site__track'),
 				badge: document.querySelector('.result-badge')?.textContent?.trim() || '',
 				stateTitle: document.querySelector('.state-title')?.textContent?.trim() || '',
 			};
 		});
-		if (!state.building && isPublishedUiState(state.badge, state.stateTitle) && (state.urlText || state.match)) {
-			publicUrl = (state.urlText || state.match).replace(/\/?$/, '/');
-			break;
-		}
 		// URL may appear slightly before badge i18n settles
 		if (!state.building && (state.urlText || state.match) && /share\.fsky\.top\/s\//.test(state.urlText || state.match)) {
 			publicUrl = (state.urlText || state.match).replace(/\/?$/, '/');
@@ -441,7 +427,7 @@ export async function publishGardenFolderViaUi(page: Page): Promise<string> {
 			const title = document.querySelector('.state-title')?.textContent?.trim() || '';
 			const building = !!document.querySelector('.spinner');
 			const urlText =
-				document.querySelector('.success-url-box .url, .state-result .url')?.textContent?.trim() ||
+				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
 				'';
 			return { err, badge, title, building, body, urlText };
 		});
@@ -631,104 +617,97 @@ export interface SalesPanelLinkResult {
 	sellingOn?: boolean;
 }
 
-/** Advanced ▸ Selling block: setup + Dashboard control (orders). */
-export async function assertSalesSectionInPanel(page: Page): Promise<SalesPanelLinkResult> {
-	await expandAdvancedOptions(page);
-	await page.waitForSelector('.mdf-sales-settings', { timeout: 15_000 });
-	const result = await page.evaluate(() => {
-		const block = document.querySelector('.mdf-sales-settings');
-		const btn = document.querySelector(
-			'[data-mdf-sales-dashboard]',
-		) as HTMLButtonElement | null;
-		const toggle = block?.querySelector('[role="switch"]') as HTMLElement | null;
-		const setup = (block?.querySelector('.mdf-sales-setup')?.textContent || '').trim();
-		const helpers = Array.from(block?.querySelectorAll('p.helper') || [])
-			.map((p) => (p.textContent || '').trim())
-			.filter(Boolean);
-		const line = setup || helpers[0] || '';
-		const guestHint = helpers.some((t) => /Not enabled|未启用|guest|Sign in|登录/i.test(t));
-		return {
-			hasBlock: !!block,
-			hasBtn: !!btn,
-			disabled: btn ? !!btn.disabled : true,
-			sellingOn: toggle?.getAttribute('aria-checked') === 'true' || toggle?.classList.contains('on'),
-			text: (btn?.textContent || '').trim().slice(0, 80),
-			line: line.slice(0, 120),
-			guestHint,
-		};
-	});
-	if (!result.hasBlock) throw new Error('Sales (.mdf-sales-settings) missing from Advanced panel');
-	if (result.guestHint && !result.hasBtn) {
-		throw new Error('Sales still shows guest-disabled state — Personal key seed failed?');
+/** Open a Manage page of the Studio agent page for the project that is open. */
+async function openStudioManagePage(page: Page, pageName: 'access' | 'store'): Promise<void> {
+	const target = pageName === 'access' ? '.mdf-manage-access' : '.mdf-manage-store';
+	if (await page.locator(target).count()) return;
+	const manage = page.locator('button[aria-label="Manage"], button[aria-label="管理"]').first();
+	await manage.waitFor({ timeout: 30_000 });
+	if (!(await page.locator('.mdf-manage-hub').count())) {
+		const other = pageName === 'access' ? '.mdf-manage-store' : '.mdf-manage-access';
+		if (await page.locator('.mdf-manage-panel, ' + other).count()) {
+			await manage.click({ force: true });
+			await sleep(300);
+		}
+		await manage.click({ force: true });
 	}
-	if (!result.hasBtn) throw new Error('Sales "Manage in Dashboard" button missing');
+	await page.waitForSelector('.mdf-manage-hub', { timeout: 15_000 });
+	const title = pageName === 'access' ? /^(Access|访问)$/ : /^(Store|商店)$/;
+	await page.locator('.mdf-manage-hub__grid').getByText(title).first().click({ force: true });
+	await page.waitForSelector(pageName === 'access' ? '.mdf-manage-access' : '.mdf-manage-store', {
+		timeout: 20_000,
+	});
+}
+
+/** Studio ▸ Manage ▸ Store is present for the open project. */
+export async function assertSalesSectionInPanel(page: Page): Promise<SalesPanelLinkResult> {
+	await openStudioManagePage(page, 'store');
+	const visible = (await page.locator('.mdf-manage-store').count()) > 0;
+	if (!visible) throw new Error('Studio Manage ▸ Store is missing');
+	const sellingOn = await page.evaluate(async (pluginId) => {
+		const w = window as unknown as {
+			app: {
+				plugins: {
+					plugins: Record<
+						string,
+						{
+							currentProjectName?: string | null;
+							projectServiceManager?: { getConfig: (name: string) => Promise<Record<string, unknown>> };
+						}
+					>;
+				};
+			};
+		};
+		const plugin = w.app.plugins.plugins[pluginId];
+		const name = plugin?.currentProjectName;
+		if (!name || !plugin.projectServiceManager) return false;
+		const config = await plugin.projectServiceManager.getConfig(name);
+		const commerce = config?.commerce as { enable?: unknown } | undefined;
+		return commerce?.enable === true || commerce?.enable === 1;
+	}, PLUGIN_ID);
 	return {
 		visible: true,
-		enabled: !result.disabled,
-		text: result.text,
-		line: result.line || '(loading)',
-		sellingOn: !!result.sellingOn,
+		enabled: true,
+		text: 'Store',
+		line: 'Studio Manage ▸ Store',
+		sellingOn,
 	};
 }
 
 /**
- * Turn on Advanced ▸ Selling so publish stamps commerce.enable + purchase shell.
- * Idempotent if already on.
+ * Enable commerce for the open project so publish includes the store.
+ * Studio has no separate selling switch; the setting lives in the project configuration.
  */
 export async function enableSellingInPanel(page: Page): Promise<void> {
-	await expandAdvancedOptions(page);
-	await page.waitForSelector('.mdf-sales-settings [role="switch"]', { timeout: 15_000 });
-	const state = await page.evaluate(() => {
-		const tog = document.querySelector(
-			'.mdf-sales-settings [role="switch"]',
-		) as HTMLElement | null;
-		if (!tog) return { ok: false as const, reason: 'no-toggle' };
-		const on =
-			tog.getAttribute('aria-checked') === 'true' || tog.classList.contains('on');
-		if (!on) tog.click();
-		return { ok: true as const, wasOn: on };
-	});
-	if (!state.ok) throw new Error(`Selling toggle missing: ${state.reason}`);
-	await page.waitForFunction(() => {
-		const tog = document.querySelector(
-			'.mdf-sales-settings [role="switch"]',
-		) as HTMLElement | null;
-		return !!tog && (tog.getAttribute('aria-checked') === 'true' || tog.classList.contains('on'));
-	}, { timeout: 10_000 });
-}
-
-/**
- * Click Sales ▸ Manage in Dashboard; capture the window.open URL (no real browser popup).
- */
-export async function clickSalesManageCaptureUrl(page: Page): Promise<string> {
-	await expandAdvancedOptions(page);
-	await page.waitForSelector('[data-mdf-sales-dashboard]:not([disabled])', { timeout: 30_000 });
-	const opened = await page.evaluate(() => {
-		return new Promise<string>((resolve, reject) => {
-			const btn = document.querySelector(
-				'[data-mdf-sales-dashboard]',
-			) as HTMLButtonElement | null;
-			if (!btn || btn.disabled) {
-				reject(new Error('Sales dashboard button missing or disabled'));
-				return;
-			}
-			const prev = window.open;
-			window.open = ((url?: string | URL) => {
-				window.open = prev;
-				resolve(String(url || ''));
-				return null;
-			}) as typeof window.open;
-			btn.click();
-			setTimeout(() => {
-				window.open = prev;
-				reject(new Error('window.open was not called after Sales manage click'));
-			}, 5_000);
-		});
-	});
-	if (!/\/dashboard\/sales\//i.test(opened)) {
-		throw new Error(`expected Dashboard Sales URL, got: ${opened.slice(0, 200)}`);
-	}
-	return opened;
+	const result = await page.evaluate(async (pluginId) => {
+		const w = window as unknown as {
+			app: {
+				plugins: {
+					plugins: Record<
+						string,
+						{
+							currentProjectName?: string | null;
+							projectServiceManager?: {
+								getConfig: (name: string) => Promise<Record<string, unknown>>;
+								saveConfig: (name: string, key: string, value: unknown) => Promise<boolean>;
+							};
+						}
+					>;
+				};
+			};
+		};
+		const plugin = w.app.plugins.plugins[pluginId];
+		const name = plugin?.currentProjectName;
+		const manager = plugin?.projectServiceManager;
+		if (!name || !manager) return false;
+		const config = await manager.getConfig(name);
+		const commerce =
+			config?.commerce && typeof config.commerce === 'object'
+				? (config.commerce as Record<string, unknown>)
+				: {};
+		return manager.saveConfig(name, 'commerce', { ...commerce, enable: true });
+	}, PLUGIN_ID);
+	if (!result) throw new Error('Could not enable commerce for the open Studio project');
 }
 
 export async function deleteStagingProject(opts: {
@@ -831,7 +810,7 @@ export async function closeObsidianSession(session: ObsidianSession | undefined)
 	await sleep(400);
 }
 
-/** Open Garden folder in the publish panel (same path as Open in MDFriday Digital Garden). */
+/** Open the Garden folder on the Studio agent page (same path as Open in MDFriday Digital Garden). */
 export async function openGardenPublishPanel(page: Page): Promise<void> {
 	await leaveCommunityPluginUi(page);
 	await dismissHarmlessModals(page);
@@ -848,11 +827,7 @@ export async function openGardenPublishPanel(page: Page): Promise<void> {
 					plugins: Record<
 						string,
 						{
-							openOrFollowSelection: (
-								f: unknown,
-								file: null,
-								opts: { createIfMissing: boolean },
-							) => Promise<void>;
+							openStudioAppFromFolder: (f: unknown) => Promise<void>;
 						}
 					>;
 				};
@@ -862,29 +837,10 @@ export async function openGardenPublishPanel(page: Page): Promise<void> {
 		const plugin = w.app.plugins.plugins[pluginId];
 		const folder = w.app.vault.getAbstractFileByPath('Garden');
 		if (!plugin || !folder) throw new Error('plugin or Garden folder missing');
-		await plugin.openOrFollowSelection(folder, null, { createIfMissing: true });
+		await plugin.openStudioAppFromFolder(folder);
 	}, PLUGIN_ID);
 	await sleep(1000);
 	await leaveCommunityPluginUi(page);
-}
-
-/** Expand Publish panel ▸ Advanced options (Dashboard access-keys link lives here). */
-export async function expandAdvancedOptions(page: Page): Promise<void> {
-	const opened = await page.evaluate(() => {
-		const toggle = document.querySelector(
-			'button.advanced-toggle, .advanced-toggle',
-		) as HTMLButtonElement | null;
-		if (!toggle) return { ok: false, reason: 'no-toggle' };
-		const expanded = toggle.getAttribute('aria-expanded') === 'true';
-		if (!expanded) toggle.click();
-		return { ok: true, reason: expanded ? 'already-open' : 'clicked' };
-	});
-	if (!opened.ok) throw new Error('Advanced options toggle not found — is the publish panel open?');
-	await sleep(500);
-	await page.waitForSelector(
-		'[data-mdf-access-keys], [data-mdf-access-dashboard], .adv-block',
-		{ timeout: 15_000 },
-	);
 }
 
 export interface AccessKeysLinkResult {
@@ -892,56 +848,15 @@ export interface AccessKeysLinkResult {
 	hrefOrDisabled: string;
 }
 
-/**
- * Sidebar no longer edits access frontmatter. Assert the Access settings radios
- * are gone and the Dashboard manage-keys control is present under Advanced.
- */
+/** Studio ▸ Manage ▸ Access is present for the open project. */
 export async function assertAccessKeysLinkInPanel(page: Page): Promise<AccessKeysLinkResult> {
-	await expandAdvancedOptions(page);
-	await page.waitForSelector('.mdf-access-settings', { timeout: 15_000 });
-	const result = await page.evaluate(() => {
-		const radios = document.querySelectorAll('input[name="mdf-access-prot"]').length;
-		const teaser = document.getElementById('mdf-access-teaser');
-		const block = document.querySelector('.mdf-access-settings');
-		const guestHint = Array.from(block?.querySelectorAll('p.helper') || []).some((p) =>
-			/guest|访客|Sign in|登录|Not available|不可用|free MDFriday account/i.test(
-				p.textContent || '',
-			),
-		);
-		const dash =
-			(document.querySelector('[data-mdf-access-dashboard]') as HTMLButtonElement | null) ||
-			Array.from(block?.querySelectorAll('button') || []).find((b) =>
-				/Manage keys|管理密钥|View in dashboard|Dashboard|查看/i.test(b.textContent || ''),
-			) ||
-			null;
-		return {
-			radios,
-			hasTeaser: !!teaser,
-			hasBlock: !!block,
-			guestHint,
-			hasDash: !!dash,
-			dashDisabled: dash ? !!dash.disabled : true,
-			dashText: (dash?.textContent || '').trim().slice(0, 80),
-		};
-	});
-	if (result.radios > 0 || result.hasTeaser) {
-		throw new Error(
-			`Sidebar Access settings editor still present (radios=${result.radios} teaser=${result.hasTeaser})`,
-		);
+	if (await page.locator('input[name="mdf-access-prot"]').count()) {
+		throw new Error('Old access editor is still present');
 	}
-	if (!result.hasBlock) {
-		throw new Error('Access (.mdf-access-settings) missing from Advanced panel');
-	}
-	if (result.guestHint && !result.hasDash) {
-		throw new Error('Access still shows guest-disabled state — Personal key seed failed?');
-	}
-	if (!result.hasDash) {
-		throw new Error('Dashboard manage-keys control missing from Advanced panel');
-	}
-	return {
-		visible: true,
-		hrefOrDisabled: result.dashDisabled ? 'disabled' : `ready:${result.dashText}`,
-	};
+	await openStudioManagePage(page, 'access');
+	const visible = (await page.locator('.mdf-manage-access').count()) > 0;
+	if (!visible) throw new Error('Studio Manage ▸ Access is missing');
+	return { visible: true, hrefOrDisabled: 'ready:Studio Manage ▸ Access' };
 }
 
 export interface PublishUiResult {
@@ -1002,11 +917,7 @@ export async function publishGardenFolderViaUiWithAccess(
 					plugins: Record<
 						string,
 						{
-							openOrFollowSelection: (
-								f: unknown,
-								file: null,
-								opts: { createIfMissing: boolean },
-							) => Promise<void>;
+							openStudioAppFromFolder: (f: unknown) => Promise<void>;
 						}
 					>;
 				};
@@ -1016,15 +927,12 @@ export async function publishGardenFolderViaUiWithAccess(
 		const plugin = w.app.plugins.plugins[pluginId];
 		const folder = w.app.vault.getAbstractFileByPath('Garden');
 		if (!plugin || !folder) throw new Error('plugin or Garden folder missing');
-		await plugin.openOrFollowSelection(folder, null, { createIfMissing: true });
+		await plugin.openStudioAppFromFolder(folder);
 	}, PLUGIN_ID);
 	await sleep(1000);
 	await leaveCommunityPluginUi(page);
 
-	const publishBtn = page
-		.locator('button.btn.btn-primary')
-		.filter({ hasText: /Publish again|Publish site|^Publish$|再次发布|发布站点|^发布$/ });
-	if ((await publishBtn.count()) === 0) {
+	{
 		await page.evaluate(async (pluginId) => {
 			const w = window as unknown as {
 				app: {
@@ -1036,8 +944,6 @@ export async function publishGardenFolderViaUiWithAccess(
 			const folder = w.app.vault.getAbstractFileByPath('Garden');
 			await plugin.publishToWeb(folder);
 		}, PLUGIN_ID);
-	} else {
-		await publishBtn.last().click({ force: true });
 	}
 
 	const expectHost = (opts.expectHostname || '').toLowerCase();
@@ -1049,12 +955,10 @@ export async function publishGardenFolderViaUiWithAccess(
 		const state = await page.evaluate((host) => {
 			// Prefer the publish result URL only — DomainSection also shows the hostname.
 			const resultUrl =
-				document.querySelector('.success-url-box .url, .state-result .url')?.textContent?.trim() ||
+				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
 				'';
 			const body = document.body?.innerText || '';
-			const shareFromBody = body.match(/https:\/\/share\.fsky\.top\/s\/[A-Za-z0-9_-]+\/?/);
-			const shareMatch =
-				/share\.fsky\.top\/s\//i.test(resultUrl) ? resultUrl : shareFromBody?.[0] || '';
+			const shareMatch = /share\.fsky\.top\/s\//i.test(resultUrl) ? resultUrl : '';
 			let customMatch = '';
 			if (host && resultUrl.toLowerCase().includes(host.toLowerCase())) {
 				customMatch = resultUrl;
@@ -1077,7 +981,7 @@ export async function publishGardenFolderViaUiWithAccess(
 				resultUrl,
 				shareMatch,
 				customMatch,
-				building: !!document.querySelector('.spinner'),
+				building: !!document.querySelector('.mdf-live-site__track'),
 				badge: document.querySelector('.result-badge')?.textContent?.trim() || '',
 				stateTitle: document.querySelector('.state-title')?.textContent?.trim() || '',
 				noticeKey,
@@ -1092,9 +996,7 @@ export async function publishGardenFolderViaUiWithAccess(
 		const hostOk = expectHost
 			? candidate.toLowerCase().includes(expectHost)
 			: /share\.fsky\.top\/s\//.test(candidate);
-		const publishedOk = isPublishedUiState(state.badge, state.stateTitle);
-
-		if (!state.building && candidate && hostOk && publishedOk) {
+		if (!state.building && candidate && hostOk) {
 			publicUrl = candidate.replace(/\/?$/, '/');
 			if (!/^https?:\/\//i.test(publicUrl)) {
 				publicUrl = `https://${publicUrl.replace(/^\/+/, '')}`;
@@ -1115,7 +1017,7 @@ export async function publishGardenFolderViaUiWithAccess(
 			const title = document.querySelector('.state-title')?.textContent?.trim() || '';
 			const building = !!document.querySelector('.spinner');
 			const urlText =
-				document.querySelector('.success-url-box .url, .state-result .url')?.textContent?.trim() ||
+				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
 				'';
 			return { err, badge, title, building, body, urlText };
 		});

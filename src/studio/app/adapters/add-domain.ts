@@ -192,7 +192,7 @@ function preferDelegatedDcv(
 }
 
 function confirmDnsPlan(plugin: FridayPlugin, plan: ObsidianDnsChangePlan): Promise<boolean> {
-	const t = (key: string, params?: Record<string, string | number>) => plugin.i18n.t(key, params);
+	const t = (key: string, params?: Record<string, string | number>) => plugin.i18n.t(`ui.${key}`, params);
 	const lines: string[] = [t('domains_conflict_intro')];
 	for (const conflict of plan.conflicts) {
 		lines.push(

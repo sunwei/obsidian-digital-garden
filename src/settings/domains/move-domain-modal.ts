@@ -1,9 +1,10 @@
-import { App, Modal, Setting } from 'obsidian';
 import type { ObsidianMoveImpact } from '@mdfriday/core';
+import { mount, unmount } from 'svelte';
 import type FridayPlugin from '../../main';
+import ConfirmDialogHost from '../../studio/app/ConfirmDialogHost.svelte';
 import { siteUrlOrHost, uiT, type UiT } from './domain-view';
 
-/** Impact lines for a move (arch 05 §4.1 cases A / B / C). Shared by the move confirm modal. */
+/** Impact lines for a move (arch 05 §4.1 cases A / B / C). Shared by the move confirm dialog. */
 export function moveImpactLines(
 	t: UiT,
 	host: string,
@@ -30,73 +31,52 @@ export function moveImpactLines(
 	return { lines, warning: impact.case === 'A' };
 }
 
-class MoveDomainModal extends Modal {
-	private settled = false;
-
-	constructor(
-		app: App,
-		private plugin: FridayPlugin,
-		private host: string,
-		private impact: ObsidianMoveImpact,
-		private done: (ok: boolean) => void,
-	) {
-		super(app);
-	}
-
-	onOpen(): void {
-		const t = uiT(this.plugin);
-		const { contentEl, host, impact } = this;
-		contentEl.empty();
-		this.setTitle(t('domains_move_title', { host }));
-
-		contentEl.createEl('p', {
-			text: t('domains_move_current', {
-				host,
-				title: impact.fromProject.title,
-				url: siteUrlOrHost(impact.fromProject.url, host),
-			}),
-		});
-		contentEl.createEl('p', { text: t('domains_move_nothing_yet') });
-		contentEl.createEl('p', { text: t('domains_move_after'), cls: 'setting-item-name' });
-
-		const { lines, warning } = moveImpactLines(t, host, impact);
-		const list = contentEl.createEl('ul');
-		for (const line of lines) {
-			list.createEl('li', { text: line });
-		}
-
-		new Setting(contentEl)
-			.addButton((btn) => btn.setButtonText(t('domains_cancel')).onClick(() => this.close()))
-			.addButton((btn) => {
-				btn.setButtonText(t('domains_move_confirm_btn'));
-				if (warning) btn.setDestructive().setCta();
-				else btn.setCta();
-				btn.onClick(() => {
-					this.finish(true);
-					this.close();
-				});
-			});
-	}
-
-	onClose(): void {
-		this.contentEl.empty();
-		this.finish(false);
-	}
-
-	private finish(ok: boolean): void {
-		if (this.settled) return;
-		this.settled = true;
-		this.done(ok);
-	}
-}
-
 /** "Use {host} for this site?" — resolves true when the user agrees to move the domain on publish. */
 export function confirmMoveDomain(
 	plugin: FridayPlugin,
 	host: string,
 	impact: ObsidianMoveImpact,
 ): Promise<boolean> {
+	const t = uiT(plugin);
+	const { lines, warning } = moveImpactLines(t, host, impact);
+	const message = [
+		t('domains_move_current', {
+			host,
+			title: impact.fromProject.title,
+			url: siteUrlOrHost(impact.fromProject.url, host),
+		}),
+		t('domains_move_nothing_yet'),
+		t('domains_move_after'),
+	];
+
 	return new Promise((resolve) => {
-		new MoveDomainModal(plugin.app, plugin, host, impact, resolve).open();
+		const target = document.body.createDiv();
+		let settled = false;
+		let component: ReturnType<typeof mount> | null = null;
+
+		const finish = (ok: boolean) => {
+			if (settled) return;
+			settled = true;
+			resolve(ok);
+			if (component) {
+				const mounted = component;
+				component = null;
+				void unmount(mounted);
+			}
+			target.remove();
+		};
+
+		component = mount(ConfirmDialogHost, {
+			target,
+			props: {
+				title: t('domains_move_title', { host }),
+				message,
+				items: lines,
+				confirmText: t('domains_move_confirm_btn'),
+				cancelText: t('domains_cancel'),
+				warning,
+				onResult: finish
+			}
+		});
 	});
 }

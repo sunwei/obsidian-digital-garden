@@ -1,7 +1,7 @@
 import { Modal } from 'obsidian';
 import { mount, unmount } from 'svelte';
 import type FridayPlugin from '../../main';
-import ProfileModalView from '../../svelte/settings/ProfileModalView.svelte';
+import ProfileEditorHost from './ProfileEditorHost.svelte';
 
 export class ProfileManageModal extends Modal {
 	private appMount: ReturnType<typeof mount> | null = null;
@@ -14,12 +14,11 @@ export class ProfileManageModal extends Modal {
 	}
 
 	onOpen(): void {
-		this.modalEl.addClass('mdf-data-table-modal');
-		this.modalEl.addClass('mdf-profile-modal');
+		this.modalEl.addClass('mdf-profile-editor-modal');
 		this.setTitle('');
 		this.titleEl.empty();
 		this.contentEl.empty();
-		this.appMount = mount(ProfileModalView, {
+		this.appMount = mount(ProfileEditorHost, {
 			target: this.contentEl,
 			props: {
 				plugin: this.plugin,

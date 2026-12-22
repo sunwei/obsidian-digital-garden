@@ -1,7 +1,7 @@
 /**
  * Access contract (no Obsidian runtime):
- * Advanced panel has Access keys capability (toggle + stats → in-plugin keys modal);
- * protection is page frontmatter only; no legacy password / teaser editors in the sidebar.
+ * Studio manage pages own access keys and resources; access-service keeps remote registration.
+ * Resource lists omit page counts. The old sidebar UI is gone.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,28 +15,19 @@ function read(rel: string): string {
 	return readFileSync(join(root, rel), 'utf8');
 }
 
-describe('Access panel contract', () => {
-	it('AccessSection.svelte is the Advanced capability card (toggle + scopes + stats)', () => {
-		assert.equal(existsSync(join(root, 'src/svelte/AccessSection.svelte')), true);
-		const section = read('src/svelte/AccessSection.svelte');
-		assert.match(section, /getAccessKeyStatus/);
-		assert.match(section, /listScopes|CreateScopeModal/);
-		assert.match(section, /AccessKeysListModal|access_view_keys/);
-		assert.match(section, /pendingPublish|access_pending_publish/);
-		assert.doesNotMatch(section, /mdf-access-prot/);
-		assert.doesNotMatch(section, /fm\.access/);
-		assert.doesNotMatch(section, /sitePassword/);
+describe('Studio access contract', () => {
+	it('old access panel and modals are removed', () => {
+		assert.equal(existsSync(join(root, 'src/svelte/AccessSection.svelte')), false);
+		assert.equal(existsSync(join(root, 'src/svelte/publish/PublishPanel.svelte')), false);
+		assert.equal(existsSync(join(root, 'src/access/create-scope-modal.ts')), false);
+		assert.equal(existsSync(join(root, 'src/access/access-keys-list-modal.ts')), false);
 	});
 
-	it('PublishPanel wires AccessSection and does not write access frontmatter', () => {
-		const panel = read('src/svelte/publish/PublishPanel.svelte');
-		assert.match(panel, /AccessSection/);
-		assert.doesNotMatch(panel, /mdf-access-prot/);
-		assert.doesNotMatch(panel, /mdf-access-teaser/);
-		assert.doesNotMatch(panel, /fm\.access/);
-		assert.doesNotMatch(panel, /access_scope/);
-		assert.doesNotMatch(panel, /Access password/);
-		assert.doesNotMatch(panel, /sitePassword/);
+	it('Studio agent page opens Manage access', () => {
+		const page = read('src/studio/app/pages/AgentAppPage.svelte');
+		assert.match(page, /ManageAccessPage/);
+		const home = read('src/studio/app/StudioApp.svelte');
+		assert.match(home, /AccessHomePage/);
 	});
 
 	it('access-service resolves remote id and can register + create scopes', () => {
@@ -45,26 +36,21 @@ describe('Access panel contract', () => {
 		assert.match(svc, /ensureProjectRegistered/);
 		assert.match(svc, /createScope/);
 		assert.match(svc, /dashboard\/access\//);
-		assert.equal(existsSync(join(root, 'src/access/create-scope-modal.ts')), true);
 	});
 
-	it('legacy encrypt.ts is removed from AS preview path', () => {
-		const idx = read('src/obsidian-local-preview/index.ts');
-		assert.doesNotMatch(idx, /encryptAESGCM|buildEncryptGateHtml|password\?:/);
-		assert.equal(existsSync(join(root, 'src/obsidian-local-preview/encrypt.ts')), false);
+	it('legacy local preview is removed', () => {
+		assert.equal(existsSync(join(root, 'src/obsidian-local-preview')), false);
 	});
 
-	it('i18n keeps manage-keys / pending-publish / scope-create copy and drops sidebar editor strings', () => {
-		const en = read('src/i18n/locales/en.ts');
-		assert.match(en, /access_title:/);
-		assert.match(en, /access_manage_keys:/);
-		assert.match(en, /access_page_hint:/);
-		assert.match(en, /access_pending_publish:/);
-		assert.match(en, /access_scope_create_title:/);
-		assert.doesNotMatch(en, /access_protected:/);
-		assert.doesNotMatch(en, /access_scope_inherit:/);
-		assert.doesNotMatch(en, /access_teaser_placeholder:/);
-		assert.doesNotMatch(en, /site_password_placeholder/);
+	it('resource metadata omits page counts', () => {
+		const access = read('../ui/src/patterns/access-shared/types.ts');
+		const store = read('../ui/src/patterns/store-shared/types.ts');
+		const resources = read('../ui/src/patterns/manage-resources/manage-resources.svelte');
+		const accessMeta = access.slice(access.indexOf('export function accessResourceMeta'));
+		const storeMeta = store.slice(store.indexOf('export function productResourceMeta'));
+		assert.doesNotMatch(accessMeta.split('\n}')[0], /pageCount/);
+		assert.doesNotMatch(storeMeta.split('\n}')[0], /pageCount/);
+		assert.doesNotMatch(resources, /pagesLabel/);
 	});
 
 	it('scope slug normalization (page frontmatter convention)', () => {

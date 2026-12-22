@@ -59,6 +59,7 @@
 	let activeAppId = $state<string | null>(null);
 	let autoPreviewId = $state<string | null>(null);
 	let autoPreviewToken = $state(0);
+	let autoPublishId = $state<string | null>(null);
 	const activeApp = $derived(apps.find((item) => item.id === activeAppId) ?? null);
 	let authStatus = $state<StudioTopbarAuth>('guest');
 	let userEmail = $state('');
@@ -233,10 +234,11 @@
 		}, 2500);
 	}
 
-	async function openAppWithPreview(request: { name: string; preview: boolean }) {
+	async function openAppWithPreview(request: { name: string; preview: boolean; publish?: boolean }) {
 		await refreshApps({ silent: true });
 		nav = 'apps';
 		autoPreviewId = request.preview ? request.name : null;
+		autoPublishId = request.publish ? request.name : null;
 		autoPreviewToken += 1;
 		activeAppId = request.name;
 	}
@@ -371,6 +373,10 @@
 			{i18nTick}
 			app={activeApp}
 			autoPreview={autoPreviewId === activeApp.id}
+			autoPublish={autoPublishId === activeApp.id}
+			onAutoPublishStarted={() => {
+				autoPublishId = null;
+			}}
 			{apps}
 			{authStatus}
 			{userName}

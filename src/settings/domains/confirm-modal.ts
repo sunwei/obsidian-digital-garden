@@ -1,4 +1,6 @@
-import { App, Modal, Setting } from 'obsidian';
+import { mount, unmount } from 'svelte';
+import type { App } from 'obsidian';
+import ConfirmDialogHost from '../../studio/app/ConfirmDialogHost.svelte';
 
 export interface ConfirmOptions {
 	title: string;
@@ -6,76 +8,44 @@ export interface ConfirmOptions {
 	message: string | string[];
 	confirmText: string;
 	cancelText: string;
-	/** Styles the confirm button as destructive (`mod-warning`). */
+	/** Styles the confirm button as destructive. */
 	warning?: boolean;
 	/** User must type this text before the confirm button enables (e.g. project title). */
 	requireText?: string;
 	requireTextLabel?: string;
 }
 
-class ConfirmModal extends Modal {
-	private settled = false;
-
-	constructor(
-		app: App,
-		private options: ConfirmOptions,
-		private done: (ok: boolean) => void,
-	) {
-		super(app);
-	}
-
-	onOpen(): void {
-		const { contentEl, options } = this;
-		contentEl.empty();
-		this.setTitle(options.title);
-		const paragraphs = Array.isArray(options.message) ? options.message : [options.message];
-		for (const text of paragraphs) {
-			contentEl.createEl('p', { text });
-		}
-
-		let confirmBtn: HTMLButtonElement | null = null;
-		if (options.requireText) {
-			const required = options.requireText;
-			new Setting(contentEl)
-				.setName(options.requireTextLabel ?? required)
-				.addText((text) => {
-					text.setPlaceholder(required);
-					text.onChange((value) => {
-						if (confirmBtn) confirmBtn.disabled = value.trim() !== required;
-					});
-				});
-		}
-
-		new Setting(contentEl)
-			.addButton((btn) => btn.setButtonText(options.cancelText).onClick(() => this.close()))
-			.addButton((btn) => {
-				btn.setButtonText(options.confirmText);
-				if (options.warning) btn.setDestructive().setCta();
-				else btn.setCta();
-				if (options.requireText) btn.setDisabled(true);
-				confirmBtn = btn.buttonEl;
-				btn.onClick(() => {
-					this.finish(true);
-					this.close();
-				});
-			});
-	}
-
-	onClose(): void {
-		this.contentEl.empty();
-		this.finish(false);
-	}
-
-	private finish(ok: boolean): void {
-		if (this.settled) return;
-		this.settled = true;
-		this.done(ok);
-	}
-}
-
-/** Obsidian-native confirm dialog. Resolves false on cancel / dismiss. */
-export function confirmModal(app: App, options: ConfirmOptions): Promise<boolean> {
+/** Confirmation dialog built from the shared UI dialog. Resolves false on cancel or dismiss. */
+export function confirmModal(_app: App, options: ConfirmOptions): Promise<boolean> {
 	return new Promise((resolve) => {
-		new ConfirmModal(app, options, resolve).open();
+		const target = document.body.createDiv();
+		let settled = false;
+		let component: ReturnType<typeof mount> | null = null;
+
+		const finish = (ok: boolean) => {
+			if (settled) return;
+			settled = true;
+			resolve(ok);
+			if (component) {
+				const mounted = component;
+				component = null;
+				void unmount(mounted);
+			}
+			target.remove();
+		};
+
+		component = mount(ConfirmDialogHost, {
+			target,
+			props: {
+				title: options.title,
+				message: options.message,
+				confirmText: options.confirmText,
+				cancelText: options.cancelText,
+				warning: options.warning ?? false,
+				requireText: options.requireText ?? '',
+				requireTextLabel: options.requireTextLabel,
+				onResult: finish
+			}
+		});
 	});
 }

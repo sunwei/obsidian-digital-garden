@@ -1,5 +1,5 @@
 /**
- * Journey 1 — fresh install → Settings ▸ Projects lists the account's projects.
+ * Journey 1 — fresh install → remote project listing reaches the account's projects.
  *
  * Regression guard for `Could not load projects: Invalid URL [/v1/projects]`.
  *
@@ -17,7 +17,6 @@ import {
 	endpointsForEnv,
 	type CloudflareEndpointSettings,
 } from '../src/cloudflare-env.ts';
-import { isGardenSettingsProject } from '../src/settings/projects/project-list-filter.ts';
 import { createStrictHttpClient, loadCore } from './helpers/garden-journey.ts';
 
 const VAULT_WORKSPACE_ID = 'workspace-this-vault';
@@ -91,21 +90,6 @@ describe('fresh install → Settings ▸ Projects', () => {
 		assert.deepEqual(
 			res.data.map((p: { id: string }) => p.id),
 			['p_garden', 'p_note', 'p_other', 'p_gone'],
-		);
-	});
-
-	it('shows only this vault’s live Garden folders (same filter as the Projects tab)', async () => {
-		const endpoints = applyEnvEndpointsToSettings(freshInstallSettings());
-		const { remote } = await buildRemoteProjects(endpoints.apiBaseUrl, 'MDF_test_key');
-
-		const res = await remote.list();
-		const shown = res.data.filter((p: Parameters<typeof isGardenSettingsProject>[0]) =>
-			isGardenSettingsProject(p, VAULT_WORKSPACE_ID),
-		);
-
-		assert.deepEqual(
-			shown.map((p: { id: string }) => p.id),
-			['p_garden'],
 		);
 	});
 

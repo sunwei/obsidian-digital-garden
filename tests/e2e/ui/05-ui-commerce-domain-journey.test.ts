@@ -66,7 +66,6 @@ import {
 	SMOKE_VAULT,
 	assertSalesSectionInPanel,
 	enableSellingInPanel,
-	clickSalesManageCaptureUrl,
 	closeObsidianSession,
 	launchObsidianForUiE2e,
 	obsidianAppPresent,
@@ -339,13 +338,9 @@ describe(
 			assert.ok(session && projectId);
 			await openGardenPublishPanel(session.page);
 			await enableSellingInPanel(session.page);
-			await session.page.waitForSelector('[data-mdf-sales-dashboard]:not([disabled])', {
-				timeout: 45_000,
-			});
 			const salesPanel = await assertSalesSectionInPanel(session.page);
-			assert.equal(salesPanel.enabled, true);
-			const salesUrl = await clickSalesManageCaptureUrl(session.page);
-			assert.match(salesUrl, /\/dashboard\/sales\//);
+			assert.equal(salesPanel.visible, true, 'Studio Manage ▸ Store should be available');
+			assert.equal(salesPanel.sellingOn, true);
 
 			sales = await openDashboardSales({
 				siteBaseUrl: creator.siteBaseUrl,

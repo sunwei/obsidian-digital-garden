@@ -12,7 +12,7 @@
  * / account change. Capability cards must not invent their own binding lookups.
  */
 import type FridayPlugin from '../main';
-import { normalizeVaultPath, pathsEqual } from './project-path';
+import { pathsEqual, projectPrimaryVaultPath } from './project-path';
 
 export type RemoteProjectIdentity = {
 	projectName: string;
@@ -160,17 +160,22 @@ class RemoteProjectContextImpl {
 		}
 
 		if (opts.rematch === false) return null;
-		const vaultPath = opts.vaultPath ?? this.inferVaultPath(plugin);
+		const vaultPath = opts.vaultPath ?? (await this.inferVaultPath(plugin, projectName));
 		const rematched = await this.rematchFromApi(plugin, projectName, vaultPath);
 		return rematched;
 	}
 
-	private inferVaultPath(plugin: FridayPlugin): string | null {
+	private async inferVaultPath(plugin: FridayPlugin, projectName: string): Promise<string | null> {
 		try {
-			const contents = plugin.site?.getCurrentContents?.() ?? [];
-			const first = contents[0];
-			const raw = first?.file?.path || first?.folder?.path || null;
-			return normalizeVaultPath(raw);
+			if (!plugin.foundryProjectService || !plugin.absWorkspacePath) return null;
+			const result = await plugin.foundryProjectService.getProjectInfo(
+				plugin.absWorkspacePath,
+				projectName,
+			);
+			if (!result.success || !result.data) return null;
+			const path = projectPrimaryVaultPath(plugin, result.data);
+			if (path === '') return '/';
+			return path;
 		} catch {
 			return null;
 		}

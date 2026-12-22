@@ -31,6 +31,7 @@ import { syncSubscribeOnPublish } from '../subscribe/subscribe-service';
 import { ensureCommerceStubPages, syncCommerceOnPublish } from '../commerce/commerce-service';
 import { stageBrandAssets } from '../branding/stage-brand-assets';
 import { classifyBuildError, reportBuildEvent } from './build-analytics';
+import { toVaultRelativePath } from './project-path';
 
 import {
 	computeCanonicalHost,
@@ -689,7 +690,7 @@ export class ProjectServiceManager {
 			}
 		}
 
-		const identity = this.publishIdentityFromSelection();
+		const identity = await this.publishIdentityFromProject(projectName);
 		const binding = await foundry.ensureCloudflareBinding({
 			workspacePath: this.plugin.absWorkspacePath,
 			projectName,
@@ -1019,7 +1020,7 @@ export class ProjectServiceManager {
 			...(ensured.hosting ? { hosting: ensured.hosting } : {}),
 			releaseMode: skipBuild ? 'as-is' : 'themed',
 			onProgress: (progress) => onProgress?.(progress),
-			...this.publishIdentityFromSelection(),
+			...(await this.publishIdentityFromProject(projectName)),
 		}, { skipBuild });
 
 		if (!publishResult.success) {
@@ -1332,7 +1333,7 @@ export class ProjectServiceManager {
 						hostingMode: ensuredPlan?.hostingMode,
 						...(ensuredPlan?.hosting ? { hosting: ensuredPlan.hosting } : {}),
 						releaseMode: 'themed',
-						...this.publishIdentityFromSelection(),
+						...(await this.publishIdentityFromProject(projectName)),
 						onProgress: (progress) => {
 							onProgress?.({
 								phase: 'publishing',
@@ -1590,30 +1591,39 @@ export class ProjectServiceManager {
 		return this.publish(projectName, { ...options, force: true });
 	}
 
-	/** Vault path + kind for remote project identity (source_path). */
-	private publishIdentityFromSelection(): {
+	/** Vault path + kind for remote project identity (source_path), read from the project sources. */
+	private async publishIdentityFromProject(projectName: string): Promise<{
 		sourcePath?: string;
 		kind?: 'note' | 'folder';
 		title?: string;
-	} {
-		const contents = this.plugin.site?.getCurrentContents?.() ?? [];
-		const first = contents[0];
-		if (!first) return {};
-		if (first.folder) {
+	}> {
+		if (!this.plugin.foundryProjectService || !this.plugin.absWorkspacePath) return {};
+		const result = await this.plugin.foundryProjectService.getProjectInfo(
+			this.plugin.absWorkspacePath,
+			projectName,
+		);
+		const info = result.success ? result.data : null;
+		if (!info) return {};
+		if (info.fileLink?.sourcePath) {
+			const sourcePath = toVaultRelativePath(this.plugin, info.fileLink.sourcePath);
+			if (sourcePath == null) return {};
+			const name = sourcePath.split('/').pop() || projectName;
 			return {
-				sourcePath: first.folder.path,
-				kind: 'folder',
-				title: first.folder.name,
-			};
-		}
-		if (first.file) {
-			return {
-				sourcePath: first.file.path,
+				sourcePath,
 				kind: 'note',
-				title: first.file.basename,
+				title: name.replace(/\.md$/i, ''),
 			};
 		}
-		return {};
+		const folderSource = info.contentLinks?.[0]?.sourcePath;
+		if (!folderSource) return {};
+		const relative = toVaultRelativePath(this.plugin, folderSource);
+		if (relative == null) return {};
+		const sourcePath = relative || '/';
+		return {
+			sourcePath,
+			kind: 'folder',
+			title: sourcePath === '/' ? this.plugin.app.vault.getName() : sourcePath.split('/').pop() || projectName,
+		};
 	}
 
 	/**

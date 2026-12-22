@@ -11,6 +11,24 @@
 	min-height: 0;
 }
 
+.modal.mdf-profile-editor-modal {
+	width: min(32rem, calc(100vw - 2rem));
+	padding: 0;
+	overflow: hidden;
+}
+
+.modal.mdf-profile-editor-modal .modal-content {
+	padding: 0;
+	margin: 0;
+	overflow: auto;
+	max-height: min(80vh, 44rem);
+}
+
+.modal.mdf-profile-editor-modal .modal-close-button {
+	top: 0.75rem;
+	right: 0.75rem;
+}
+
 .mdfriday-studio-view > * {
 	flex: 1 1 auto;
 	min-height: 0;

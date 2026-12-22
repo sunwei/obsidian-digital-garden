@@ -73,6 +73,8 @@
 				"../ui/src/patterns/add-sending-address-dialog/index.ts"
 			],
 			"@mdfriday/ui/dialog": ["../ui/src/primitives/dialog/index.ts"],
+			"@mdfriday/ui/profile-editor": ["../ui/src/patterns/profile-editor/index.ts"],
+			"@mdfriday/ui/confirm-dialog": ["../ui/src/patterns/confirm-dialog/index.ts"],
 			"@mdfriday/ui/sheet": ["../ui/src/primitives/sheet/index.ts"]
 		}
 	},

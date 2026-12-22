@@ -49,7 +49,6 @@ import {
 	REPO_ROOT,
 	SMOKE_VAULT,
 	assertSalesSectionInPanel,
-	clickSalesManageCaptureUrl,
 	closeObsidianSession,
 	enableSellingInPanel,
 	launchObsidianForUiE2e,
@@ -147,7 +146,6 @@ describe(
 		let readerBrowser: Browser | undefined;
 		let publicUrl = '';
 		let projectId = '';
-		let salesUrl = '';
 		let connection: ConnectionBody | undefined;
 		let offer: OfferBody | undefined;
 
@@ -254,23 +252,13 @@ describe(
 			await sleep(2000);
 		});
 
-		it('3. [Obsidian] Selling ▸ Manage in Dashboard (capture Sales URL)', async () => {
+		it('3. [Obsidian] Studio Manage ▸ Store is available after publish', async () => {
 			assert.ok(session && projectId);
 			await openGardenPublishPanel(session.page);
 			await enableSellingInPanel(session.page);
-			await session.page.waitForSelector('[data-mdf-sales-dashboard]:not([disabled])', {
-				timeout: 45_000,
-			});
 			const salesPanel = await assertSalesSectionInPanel(session.page);
-			assert.equal(salesPanel.enabled, true, 'Manage in Dashboard should enable after publish');
-
-			salesUrl = await clickSalesManageCaptureUrl(session.page);
-			assert.match(salesUrl, /\/dashboard\/sales\//);
-			assert.ok(
-				salesUrl.includes(encodeURIComponent(projectId)) || salesUrl.includes(projectId),
-				`Sales URL should include project id: ${salesUrl}`,
-			);
-			console.log('  captured Sales URL from Obsidian window.open');
+			assert.equal(salesPanel.visible, true, 'Studio Manage ▸ Store should be available after publish');
+			assert.equal(salesPanel.sellingOn, true, 'Commerce should stay enabled after publish');
 			await sleep(1500);
 		});
 

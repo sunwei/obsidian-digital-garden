@@ -50,6 +50,9 @@
 		app: StudioAppItem;
 		apps: StudioAppItem[];
 		autoPreview?: boolean;
+		/** Publish directly when the page opens, without starting the local preview. */
+		autoPublish?: boolean;
+		onAutoPublishStarted?: () => void;
 		authStatus: StudioTopbarAuth;
 		userName: string;
 		userEmail: string;
@@ -73,6 +76,8 @@
 		app,
 		apps,
 		autoPreview = false,
+		autoPublish = false,
+		onAutoPublishStarted,
 		authStatus,
 		userName,
 		userEmail,
@@ -230,6 +235,12 @@
 				liveUrl = ctx.liveUrl;
 				await refreshDeployments(name, id);
 				if (cancelled || id !== appId) return;
+				if (autoPublish) {
+					onAutoPublishStarted?.();
+					panelSource = 'live';
+					await run('publish');
+					return;
+				}
 				// Entering the agent page builds a local preview with the saved configuration.
 				await run('preview');
 			})();
