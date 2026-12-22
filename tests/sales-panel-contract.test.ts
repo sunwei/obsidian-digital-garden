@@ -63,7 +63,7 @@ describe('Sales panel contract', () => {
 		assert.doesNotMatch(add, /new ConnectPaymentModal/);
 
 		const setting = read('src/setting.ts');
-		assert.match(setting, /getPaymentsSettingDefinitions/);
+		assert.doesNotMatch(setting, /getPaymentsSettingDefinitions/);
 	});
 
 	it('PublishPanel wires SalesSection', () => {
