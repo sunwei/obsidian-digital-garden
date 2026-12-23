@@ -11,6 +11,11 @@ svg.svg-icon.mdfriday-studio {
 	stroke-linejoin: round;
 }
 
+svg.svg-icon.mdfriday-studio .mdfriday-mark-fill {
+	fill: currentColor;
+	stroke: none;
+}
+
 .mdfriday-studio-view {
 	padding: 0;
 	height: 100%;
