@@ -3,6 +3,14 @@
 /* Garden Studio pages live outside the UI package; scan them for utilities. */
 @source "./";
 
+/* Match Lucide ribbon and tab icons: currentColor stroke, inherited icon color. */
+svg.svg-icon.mdfriday-studio {
+	fill: none;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
 .mdfriday-studio-view {
 	padding: 0;
 	height: 100%;
