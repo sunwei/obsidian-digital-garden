@@ -14,6 +14,7 @@
 	import { Notice } from 'obsidian';
 	import { untrack } from 'svelte';
 	import type FridayPlugin from '../../../main';
+	import { STUDIO_NAVBAR_LOGO_SVG } from '../../navbar-logo';
 	import ManageHubPage from './ManageHubPage.svelte';
 	import ManageBrandingPage from './ManageBrandingPage.svelte';
 	import ManageThemePage from './ManageThemePage.svelte';
@@ -384,6 +385,7 @@
 	<StudioTopbar
 		dense
 		showBrandName={false}
+		brandSvg={STUDIO_NAVBAR_LOGO_SVG}
 		{authStatus}
 		{userName}
 		{userEmail}

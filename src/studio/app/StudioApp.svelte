@@ -10,6 +10,7 @@
 	import type { ProfileAppearance } from '@mdfriday/ui/profile-menu';
 	import type { DomainRow } from '@mdfriday/ui/domain-table';
 	import type FridayPlugin from '../../main';
+	import { STUDIO_NAVBAR_LOGO_SVG } from '../navbar-logo';
 	import AppsHomePage from './pages/AppsHomePage.svelte';
 	import DomainsHomePage from './pages/DomainsHomePage.svelte';
 	import AddDomainPage from './pages/AddDomainPage.svelte';
@@ -401,6 +402,7 @@
 		{/key}
 	{:else}
 		<StudioTopbar
+			brandSvg={STUDIO_NAVBAR_LOGO_SVG}
 			activeNav={nav}
 			{authStatus}
 			{userName}
