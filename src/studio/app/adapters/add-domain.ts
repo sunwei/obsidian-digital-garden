@@ -14,6 +14,7 @@ import type {
 	ObsidianDnsCredentialInput,
 	ObsidianDnsProviderKind
 } from '@mdfriday/core';
+import type { DomainCredentialDraft, DomainDnsProvider } from '@mdfriday/ui/domains-shared';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import { getNewsletterService } from '../../../newsletter/newsletter-service';
@@ -68,6 +69,57 @@ function credentialInput(choice: AddDomainChoice): ObsidianDnsCredentialInput | 
 	return { provider, fields: { accessKeyId, accessKeySecret }, label: choice.credential.label || 'Aliyun' };
 }
 
+function uiProvider(kind: ObsidianDnsProviderKind): DomainDnsProvider | null {
+	if (kind === 'dnspod') return 'tencent';
+	if (kind === 'aliyun') return 'aliyun';
+	if (kind === 'cloudflare') return 'cloudflare';
+	return null;
+}
+
+async function rememberDnsCredential(
+	plugin: FridayPlugin,
+	input: ObsidianDnsCredentialInput
+): Promise<{ id: string }> {
+	const service = plugin.foundryCustomDomainService;
+	if (!service) throw new Error(studioT(plugin, 'add_domain_verify_failed'));
+	const saved = await service.saveCredential(input);
+	if (!saved.success || !saved.data) {
+		throw new Error(saved.error || studioT(plugin, 'add_domain_verify_failed'));
+	}
+	const listed = await service.listCredentials();
+	for (const item of listed.data ?? []) {
+		if (item.provider === input.provider && item.id !== saved.data.id) {
+			await service.removeCredential(item.id);
+		}
+	}
+	return { id: saved.data.id };
+}
+
+/** Latest saved DNS credential for each provider, restored from local secret storage. */
+export async function loadSavedDomainCredentials(
+	plugin: FridayPlugin
+): Promise<Partial<Record<DomainDnsProvider, DomainCredentialDraft>>> {
+	const service = plugin.foundryCustomDomainService;
+	if (!service) return {};
+	const listed = await service.listCredentials();
+	const latest = new Map<DomainDnsProvider, { id: string; createdAt: number; label: string }>();
+	for (const item of listed.data ?? []) {
+		const provider = uiProvider(item.provider);
+		if (!provider) continue;
+		const current = latest.get(provider);
+		if (!current || item.createdAt >= current.createdAt) {
+			latest.set(provider, { id: item.id, createdAt: item.createdAt, label: item.label });
+		}
+	}
+	const saved: Partial<Record<DomainDnsProvider, DomainCredentialDraft>> = {};
+	for (const [provider, item] of latest) {
+		const loaded = await service.loadCredential(item.id);
+		if (!loaded.success || !loaded.data) continue;
+		saved[provider] = { label: loaded.data.label || item.label, values: { ...loaded.data.fields } };
+	}
+	return saved;
+}
+
 export function fakeOwnershipRecords(hostname: string): DomainDnsRecord[] {
 	return lastSetup?.hostname === hostname.trim().toLowerCase() ? [] : [];
 }
@@ -87,8 +139,7 @@ export async function verifyDomainCredential(plugin: FridayPlugin, choice: AddDo
 	const service = plugin.foundryCustomDomainService;
 	if (!service) throw new Error(studioT(plugin, 'add_domain_verify_failed'));
 	plugin.syncCloudflareSession();
-	const saved = await service.saveCredential(input);
-	if (!saved.success) throw new Error(saved.error || studioT(plugin, 'add_domain_verify_failed'));
+	await rememberDnsCredential(plugin, input);
 }
 
 export async function registerStudioDomain(
@@ -300,8 +351,7 @@ export async function runStudioAutomaticSetup(
 		if (!domainService) throw new Error(studioT(plugin, 'add_domain_register_failed'));
 		const input = credentialInput(choice);
 		if (!input) throw new Error(studioT(plugin, 'add_domain_verify_failed'));
-		const saved = await domainService.saveCredential(input);
-		if (!saved.success || !saved.data) throw new Error(saved.error || studioT(plugin, 'add_domain_verify_failed'));
+		const saved = await rememberDnsCredential(plugin, input);
 
 		handlers.onProgress({
 			phases: phaseState('email', 'register'),
@@ -332,7 +382,7 @@ export async function runStudioAutomaticSetup(
 			message: studioT(plugin, 'add_domain_progress_apply')
 		});
 		const applied = new Set((registered.data.dnsRecords ?? []).map(dnsRecordKey));
-		await applyEmailDnsRecords(plugin, host, registered.data.dnsRecords ?? [], saved.data.id);
+		await applyEmailDnsRecords(plugin, host, registered.data.dnsRecords ?? [], saved.id);
 
 		handlers.onProgress({
 			phases: phaseState('email', 'verify'),
@@ -351,7 +401,7 @@ export async function runStudioAutomaticSetup(
 				(record) => !applied.has(dnsRecordKey(record))
 			);
 			if (pending.length > 0) {
-				await applyEmailDnsRecords(plugin, host, pending, saved.data.id);
+				await applyEmailDnsRecords(plugin, host, pending, saved.id);
 				for (const record of pending) applied.add(dnsRecordKey(record));
 			}
 			if (emailDomainReady(latest) && latest.ownershipVerified !== false) break;
@@ -376,11 +426,10 @@ export async function runStudioAutomaticSetup(
 	if (!service) throw new Error(studioT(plugin, 'add_domain_register_failed'));
 	const input = credentialInput(choice);
 	if (!input) throw new Error(studioT(plugin, 'add_domain_verify_failed'));
-	const saved = await service.saveCredential(input);
-	if (!saved.success || !saved.data) throw new Error(saved.error || studioT(plugin, 'add_domain_verify_failed'));
+	const saved = await rememberDnsCredential(plugin, input);
 	const res = await service.addAutomatic(
 		host,
-		{ savedId: saved.data.id },
+		{ savedId: saved.id },
 		{
 			onProgress: (progress) => {
 				handlers.onProgress({

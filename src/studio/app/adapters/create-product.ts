@@ -37,6 +37,19 @@ async function currentProjectName(plugin: FridayPlugin): Promise<string | null> 
 	return projects[0]?.name ?? null;
 }
 
+function savedPaymentCredential(plugin: FridayPlugin): PaymentCredentialDraft | null {
+	const apiKey = plugin.settings.paymentApiKey?.trim() ?? '';
+	if (!apiKey) return null;
+	return {
+		label: '',
+		values: {
+			mode: plugin.settings.paymentMode === 'live' ? 'live' : 'test',
+			apiKey,
+			webhookSecret: plugin.settings.paymentWebhookSecret ?? ''
+		}
+	};
+}
+
 async function loadPaymentSummary(plugin: FridayPlugin): Promise<PaymentConnectionSummary | null> {
 	const ops = manageOperations(plugin);
 	const connections = ops
@@ -55,7 +68,7 @@ async function loadPaymentSummary(plugin: FridayPlugin): Promise<PaymentConnecti
 
 export async function loadCreateProductOptions(plugin?: FridayPlugin): Promise<CreateProductOptions> {
 	if (!plugin) {
-		return { resources: [], paymentConnection: null, coverImages: [] };
+		return { resources: [], paymentConnection: null, savedPaymentCredential: null, coverImages: [] };
 	}
 	const projectName = await currentProjectName(plugin);
 	const resources = projectName ? await loadStudioProjectResourceChoices(plugin, projectName) : [];
@@ -71,6 +84,7 @@ export async function loadCreateProductOptions(plugin?: FridayPlugin): Promise<C
 			})
 		),
 		paymentConnection: await loadPaymentSummary(plugin),
+		savedPaymentCredential: savedPaymentCredential(plugin),
 		coverImages: listProductCoverImages(plugin)
 	};
 }

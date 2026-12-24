@@ -17,7 +17,13 @@
 		CampaignJobDetail,
 		CampaignSendPhase
 	} from '@mdfriday/ui/campaigns-shared';
-	import type { DomainAutoPhase, DomainDnsRecord } from '@mdfriday/ui/domains-shared';
+	import type {
+		DomainAutoPhase,
+		DomainCredentialDraft,
+		DomainDnsProvider,
+		DomainDnsRecord
+	} from '@mdfriday/ui/domains-shared';
+	import { loadSavedDomainCredentials } from '../adapters/add-domain';
 	import {
 		fakeCampaignTestSend,
 		getCampaignJob,
@@ -165,6 +171,17 @@
 	let verifyingCredential = $state(false);
 	let domainBusy = $state(false);
 	let domainError = $state('');
+	let savedCredentials = $state<Partial<Record<DomainDnsProvider, DomainCredentialDraft>>>({});
+
+	$effect(() => {
+		let cancelled = false;
+		void loadSavedDomainCredentials(plugin).then((next) => {
+			if (!cancelled) savedCredentials = next;
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	function applyJob(job: CampaignJobDetail) {
 		activeJobId = job.id;
@@ -452,6 +469,7 @@
 	{verifyingCredential}
 	busy={domainBusy}
 	error={domainError}
+	{savedCredentials}
 	{onVerifyCredential}
 	{onRegisterDomain}
 	{onVerifyOwnership}

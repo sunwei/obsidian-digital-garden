@@ -22,6 +22,13 @@ import type {
 import {createObsidianHttpClient, createObsidianIdentityHttpClient} from './http';
 import {ObsidianDnsTransport} from './dns/obsidian-dns-transport';
 import {createDnsCredentialBackends, type DnsCredentialIndexEntry} from './dns/dns-credential-backends';
+import {
+	PAYMENT_API_KEY_SECRET_ID,
+	PAYMENT_WEBHOOK_SECRET_ID,
+	deleteObsidianSecret,
+	readObsidianSecret,
+	writeObsidianSecret,
+} from './secrets/obsidian-secret-storage';
 import {LicenseStateManager} from './services/licenseState';
 import {ProjectServiceManager} from './services/project';
 import {
@@ -119,15 +126,16 @@ interface FridaySettings {
 	 */
 	pathConfigs: Record<string, import('./types/publish-config').PathPublishConfig>;
 	/**
-	 * Saved DNS credentials (automatic domain setup). Index = summaries only; secrets = key → JSON
-	 * `{ fields }`. Both live in data.json (plain text, may sync with the vault); they are never
-	 * sent to MDFriday. Credentials are only written when the user ticks "Remember".
+	 * Saved DNS credential summaries (automatic domain setup). Field values live in
+	 * Obsidian SecretStorage and are never sent to MDFriday.
 	 */
 	dnsCredentialIndex: DnsCredentialIndexEntry[];
+	/** Legacy data.json copy. Migrated into SecretStorage on load, then cleared. */
 	dnsCredentialSecrets: Record<string, string>;
-	/** Payment API key stays on this device and is never sent to MDFriday. */
+	/** In-memory Creem API key. Persisted in Obsidian SecretStorage, never sent to MDFriday. */
 	paymentApiKey: string | null;
 	paymentMode: 'test' | 'live' | null;
+	/** In-memory Creem webhook secret. Persisted in Obsidian SecretStorage. */
 	paymentWebhookSecret: string | null;
 	paymentConnectionId: string | null;
 	/** Migrated to mdfKey — still read for one-shot data.json migration */
@@ -1097,13 +1105,74 @@ export default class FridayPlugin extends Plugin {
 			this.settings.mdfKeyKind = 'guest';
 			this.settings.mdfKeyEnv = this.settings.mdfKeyEnv ?? DEFAULT_CLOUDFLARE_ENV;
 			this.settings.cloudflareGuestToken = null;
-			await this.saveData(this.settings);
+			await this.persistSettings();
 		}
 		// Ensure every vault has a stable workspace id (syncs with this vault's data.json).
 		if (!this.settings.workspaceId || !String(this.settings.workspaceId).trim()) {
 			this.settings.workspaceId = this.generateWorkspaceId();
-			await this.saveData(this.settings);
+			await this.persistSettings();
 		}
+		if (this.migrateLocalSecrets()) {
+			await this.persistSettings();
+		}
+	}
+
+	/**
+	 * Move DNS and Creem secrets out of data.json into Obsidian SecretStorage.
+	 * Returns true when data.json still held a secret that must be stripped.
+	 */
+	private migrateLocalSecrets(): boolean {
+		const storage = this.app.secretStorage;
+		let diskHeldSecret = false;
+		const legacyDns = this.settings.dnsCredentialSecrets ?? {};
+		for (const [id, value] of Object.entries(legacyDns)) {
+			if (!value) continue;
+			diskHeldSecret = true;
+			if (!readObsidianSecret(storage, id)) writeObsidianSecret(storage, id, value);
+		}
+		this.settings.dnsCredentialSecrets = {};
+
+		const legacyApiKey = this.settings.paymentApiKey;
+		const legacyWebhook = this.settings.paymentWebhookSecret;
+		if (legacyApiKey) {
+			diskHeldSecret = true;
+			if (!readObsidianSecret(storage, PAYMENT_API_KEY_SECRET_ID)) {
+				writeObsidianSecret(storage, PAYMENT_API_KEY_SECRET_ID, legacyApiKey);
+			}
+		}
+		if (legacyWebhook) {
+			diskHeldSecret = true;
+			if (!readObsidianSecret(storage, PAYMENT_WEBHOOK_SECRET_ID)) {
+				writeObsidianSecret(storage, PAYMENT_WEBHOOK_SECRET_ID, legacyWebhook);
+			}
+		}
+		this.settings.paymentApiKey = readObsidianSecret(storage, PAYMENT_API_KEY_SECRET_ID);
+		this.settings.paymentWebhookSecret = readObsidianSecret(storage, PAYMENT_WEBHOOK_SECRET_ID);
+		return diskHeldSecret;
+	}
+
+	private syncPaymentSecrets(): void {
+		const storage = this.app.secretStorage;
+		if (this.settings.paymentApiKey) {
+			writeObsidianSecret(storage, PAYMENT_API_KEY_SECRET_ID, this.settings.paymentApiKey);
+		} else {
+			deleteObsidianSecret(storage, PAYMENT_API_KEY_SECRET_ID);
+		}
+		if (this.settings.paymentWebhookSecret) {
+			writeObsidianSecret(storage, PAYMENT_WEBHOOK_SECRET_ID, this.settings.paymentWebhookSecret);
+		} else {
+			deleteObsidianSecret(storage, PAYMENT_WEBHOOK_SECRET_ID);
+		}
+	}
+
+	private async persistSettings(): Promise<void> {
+		this.settings.dnsCredentialSecrets = {};
+		await this.saveData({
+			...this.settings,
+			dnsCredentialSecrets: {},
+			paymentApiKey: null,
+			paymentWebhookSecret: null,
+		});
 	}
 
 	/** New UUID for this vault — also used when the user regenerates in Settings. */
@@ -1312,7 +1381,8 @@ export default class FridayPlugin extends Plugin {
 	}
 
 	async saveSettings() {
-		await this.saveData(this.settings);
+		this.syncPaymentSecrets();
+		await this.persistSettings();
 		
 		if (Platform.isDesktop && this.foundryGlobalConfigService && this.absWorkspacePath) {
 			await this.saveSettingsToFoundryGlobalConfig();

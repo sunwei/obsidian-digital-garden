@@ -49,6 +49,7 @@
 	let resources = $state<ProductResourceChoice[]>([]);
 	let coverImages = $state<ImageSearchItem[]>([]);
 	let paymentConnection = $state<PaymentConnectionSummary | null>(null);
+	let savedPaymentCredential = $state<PaymentCredentialDraft | null>(null);
 	let mode = $state<CreateProductMode>('edit');
 	let publishPercentage = $state(0);
 	let publishMessage = $state('');
@@ -66,6 +67,7 @@
 				if (cancelled) return;
 				resources = options.resources;
 				paymentConnection = options.paymentConnection;
+				savedPaymentCredential = options.savedPaymentCredential;
 				coverImages = options.coverImages;
 			})
 			.catch((err) => {
@@ -135,6 +137,7 @@
 	{coverImages}
 	{coverSrc}
 	{paymentConnection}
+	{savedPaymentCredential}
 	{mode}
 	{publishPercentage}
 	{publishMessage}

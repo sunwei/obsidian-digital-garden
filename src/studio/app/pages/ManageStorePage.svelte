@@ -64,6 +64,7 @@
 	let resources = $state<ProductResourceChoice[]>([]);
 	let coverImages = $state<ImageSearchItem[]>([]);
 	let paymentConnection = $state<PaymentConnectionSummary | null>(null);
+	let savedPaymentCredential = $state<PaymentCredentialDraft | null>(null);
 	let loading = $state(true);
 
 	let draft = $state<CreateProductDraft>(emptyCreateProductDraft());
@@ -111,6 +112,7 @@
 				resources = options.resources;
 				coverImages = options.coverImages;
 				paymentConnection = options.paymentConnection;
+				savedPaymentCredential = options.savedPaymentCredential;
 			})
 			.catch((err) => {
 				console.log('[studio]', 'manage-store-load-failed', err);
@@ -218,6 +220,7 @@
 				{coverImages}
 				{coverSrc}
 				{paymentConnection}
+				{savedPaymentCredential}
 				{mode}
 				{publishPercentage}
 				{publishMessage}

@@ -15,9 +15,11 @@
 		issueStudioCertificate,
 		registerStudioDomain,
 		runStudioAutomaticSetup,
+		loadSavedDomainCredentials,
 		verifyDomainCredential,
 		verifyStudioOwnership
 	} from '../adapters/add-domain';
+	import type { DomainCredentialDraft, DomainDnsProvider } from '@mdfriday/ui/domains-shared';
 
 	import type FridayPlugin from '../../../main';
 	import { studioT } from '../i18n';
@@ -55,6 +57,18 @@
 	let verifyingCredential = $state(false);
 	let busy = $state(false);
 	let error = $state('');
+	let savedCredentials = $state<Partial<Record<DomainDnsProvider, DomainCredentialDraft>>>({});
+
+	$effect(() => {
+		if (!plugin) return;
+		let cancelled = false;
+		void loadSavedDomainCredentials(plugin).then((next) => {
+			if (!cancelled) savedCredentials = next;
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	function onContinue(next: AddDomainChoice) {
 		choice = next;
@@ -153,6 +167,7 @@
 	{verifyingCredential}
 	{busy}
 	{error}
+	{savedCredentials}
 	{onBack}
 	{onVerifyCredential}
 	{onContinue}
