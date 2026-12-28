@@ -411,7 +411,6 @@ export default class FridayPlugin extends Plugin {
 				.setTitle(this.i18n.t('menu.open_in_mdfriday'))
 				.setIcon(FRIDAY_ICON)
 				.onClick(async () => {
-					console.log('[studio]', 'open-in-mdfriday', folder.path);
 					await this.openStudioAppFromFolder(folder);
 				});
 		});
@@ -733,8 +732,7 @@ export default class FridayPlugin extends Plugin {
 
 			const created = await this.createFoundryProject(projectName, folder, null);
 			return created ? { ok: true, name: projectName } : { ok: false };
-		} catch (error) {
-			console.log('[studio]', 'create-app-from-folder-failed', error);
+		} catch {
 			return { ok: false };
 		}
 	}
@@ -969,7 +967,6 @@ export default class FridayPlugin extends Plugin {
 			return;
 		}
 
-		console.log('[studio]', 'publish-to-web', folder.path);
 		await this.openStudioAppFromFolder(folder, { publish: true });
 	}
 

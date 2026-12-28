@@ -1,7 +1,5 @@
 import type { ManageHubCard } from '@mdfriday/ui/manage-hub';
 import type FridayPlugin from '../../../main';
-import type { ProjectInfo } from '../../../services/project';
-import type { LocalProjectPathInfo } from '../../../services/project-path';
 import { studioT } from '../i18n';
 import { loadStudioProjectContext } from './project-run';
 import { formatVaultPath, vaultRelativeProjectPath } from './projects';
@@ -142,7 +140,7 @@ export async function loadStudioManagePath(plugin: FridayPlugin, projectName: st
 	const mgr = plugin.projectServiceManager;
 	const info = mgr ? await mgr.getProjectInfo(projectName) : null;
 	return info
-		? vaultRelativeProjectPath(plugin, info as ProjectInfo & LocalProjectPathInfo)
+		? vaultRelativeProjectPath(plugin, info)
 		: formatVaultPath(projectName);
 }
 
@@ -161,7 +159,6 @@ export async function loadStudioManageHub(
 		loadStudioManageResource(plugin, projectName, 'accessKeys'),
 		loadStudioManageResource(plugin, projectName, 'products')
 	]);
-	console.log('[studio]', 'manage-hub', projectName);
 	return {
 		name: projectName,
 		liveLabel: '',

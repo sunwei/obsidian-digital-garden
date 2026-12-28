@@ -129,7 +129,7 @@ export function fakeSslRecords(_hostname: string): DomainDnsRecord[] {
 }
 
 export async function fakeVerifyCredential(choice: AddDomainChoice): Promise<void> {
-	await verifyDomainCredential(null as unknown as FridayPlugin, choice);
+	await verifyDomainCredential(null, choice);
 }
 
 export async function verifyDomainCredential(plugin: FridayPlugin, choice: AddDomainChoice): Promise<void> {
@@ -213,7 +213,7 @@ export async function fakeVerifyOwnership(): Promise<void> {
 }
 
 function sleep(ms: number): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, ms));
+	return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function emailDomainReady(data: {

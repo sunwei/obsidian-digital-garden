@@ -115,10 +115,8 @@ export async function saveStudioBranding(
 			new Notice(studioT(plugin, 'branding_save_failed'));
 			return false;
 		}
-		console.log('[studio]', 'branding-save', projectName);
 		return true;
 	} catch (error) {
-		console.log('[studio]', 'branding-save-failed', error);
 		new Notice(error instanceof Error ? error.message : studioT(plugin, 'branding_save_failed'));
 		return false;
 	}

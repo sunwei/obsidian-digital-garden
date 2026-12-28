@@ -155,8 +155,8 @@ export async function loadStudioProjectContext(
 					config
 				});
 			}
-		} catch (error) {
-			console.log('[studio]', 'project-binding-failed', error);
+		} catch {
+			/* binding is optional for local project context */
 		}
 	}
 	return {

@@ -16,7 +16,7 @@ function isHiddenFolder(path: string, configDir: string): boolean {
 
 /** Vault folders offered when creating an app, including the vault root and nested folders. */
 export function listStudioFolders(plugin: FridayPlugin): StudioFolderChoice[] {
-	const configDir = plugin.app.vault.configDir || '.obsidian';
+	const configDir = plugin.app.vault.configDir;
 	return plugin.app.vault
 		.getAllLoadedFiles()
 		.filter((file): file is TFolder => file instanceof TFolder)

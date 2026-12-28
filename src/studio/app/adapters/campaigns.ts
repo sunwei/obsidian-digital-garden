@@ -17,7 +17,7 @@ import {
 	type CampaignSenderOption,
 	type CampaignStatus
 } from '@mdfriday/ui/campaigns-shared';
-import type { WorkspaceCampaignDetail } from '@mdfriday/core';
+import type { ThemeCatalogEntry, WorkspaceCampaignAudience, WorkspaceCampaignDetail } from '@mdfriday/core';
 import type { AddDomainChoice } from '@mdfriday/ui/add-domain-flow';
 import {
 	registerStudioDomain,
@@ -108,9 +108,10 @@ function notify(job: JobRecord) {
 }
 
 function deliveryFrom(row: Record<string, unknown> | { totalRecipients?: number; sentCount?: number; deliveredCount?: number }, progress?: Record<string, unknown>): CampaignDeliveryStats {
-	const total = asNumber((row as Record<string, unknown>).totalRecipients ?? (row as { totalRecipients?: number }).totalRecipients);
-	const sent = progress ? asNumber(progress.sent) + asNumber(progress.delivered) : asNumber((row as Record<string, unknown>).sentCount);
-	const delivered = progress ? asNumber(progress.delivered) : asNumber((row as Record<string, unknown>).deliveredCount);
+	const source = row as Record<string, unknown>;
+	const total = asNumber(source.totalRecipients);
+	const sent = progress ? asNumber(progress.sent) + asNumber(progress.delivered) : asNumber(source.sentCount);
+	const delivered = progress ? asNumber(progress.delivered) : asNumber(source.deliveredCount);
 	const failed = progress ? asNumber(progress.failed) + asNumber(progress.bounced) : 0;
 	return {
 		total,
@@ -138,7 +139,7 @@ function toCampaignOverview(plugin: FridayPlugin, source: Record<string, unknown
 			recipientsCount: asNumber(row.totalRecipients),
 			status,
 			statusLabel: campaignStatusLabel(status, campaignStatusCopy(plugin)),
-			delivery: deliveryFrom(row as unknown as Record<string, unknown>)
+			delivery: deliveryFrom(row)
 		};
 	});
 	const live = [...jobs.values()].map((job) => ({
@@ -214,8 +215,8 @@ export async function loadCampaignComposerOptions(
 	const token = cachedOnly ? null : await authToken(plugin);
 	const path = workspacePath(plugin);
 	const [audiences, catalog, senders, emailDomains] = await Promise.all([
-		ops ? ops.listWorkspaceAudiences(path, token, { cachedOnly }) : [],
-		ops ? ops.listThemes(path, token, cachedOnly) : [],
+		ops ? ops.listWorkspaceAudiences(path, token, { cachedOnly }) : ([] as WorkspaceCampaignAudience[]),
+		ops ? ops.listThemes(path, token, cachedOnly) : ([] as ThemeCatalogEntry[]),
 		listStudioSenders(plugin, { cachedOnly }),
 		listStudioEmailDomains(plugin, { cachedOnly })
 	]);
@@ -424,12 +425,12 @@ async function pollJob(job: JobRecord) {
 	if (!svc) return;
 	const detail = await svc.getCampaign(job.projectId, job.id);
 	if (!detail.success || !detail.data) {
-		job.timer = setTimeout(() => void pollJob(job), 3000);
+		job.timer = window.setTimeout(() => void pollJob(job), 3000);
 		return;
 	}
 	const status = mapStatus(detail.data.campaign.status);
 	job.status = status;
-	job.delivery = deliveryFrom(detail.data.campaign as unknown as Record<string, unknown>, detail.data.progress as unknown as Record<string, unknown>);
+	job.delivery = deliveryFrom(detail.data.campaign, detail.data.progress);
 	job.percentage = status === 'sending' ? Math.min(96, 40 + Math.round((job.delivery.sent / Math.max(1, job.delivery.total)) * 55)) : 100;
 	job.message =
 		status === 'sending'
@@ -448,7 +449,7 @@ async function pollJob(job: JobRecord) {
 		return;
 	}
 	notify(job);
-	job.timer = setTimeout(() => void pollJob(job), 3000);
+	job.timer = window.setTimeout(() => void pollJob(job), 3000);
 }
 
 export function startCampaignSendJob(

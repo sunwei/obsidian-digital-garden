@@ -85,8 +85,7 @@ export async function loadStudioDeployments(
 			error: '',
 			known: true
 		};
-	} catch (error) {
-		console.log('[studio]', 'deployment-history-failed', error);
+	} catch {
 		return { ...empty, known: false, error: studioT(plugin, 'history_load_failed') };
 	}
 }

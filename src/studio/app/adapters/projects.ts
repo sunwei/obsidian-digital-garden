@@ -96,12 +96,10 @@ export async function listStudioApps(
 	try {
 		const manager = plugin.projectServiceManager;
 		if (!manager) {
-			console.log('[studio]', 'list-projects', 'projectServiceManager missing');
 			return [];
 		}
 		const projects = (await manager.listProjects()) as ListedProject[];
 		const visible = projects.filter((p) => p.name && !p.name.startsWith(HIDDEN_PREFIX));
-		console.log('[studio]', 'list-projects', visible.length);
 		const states = options.cachedOnly
 			? await readCachedStudioProjectStates(plugin)
 			: await loadStudioProjectStates(plugin);
@@ -126,8 +124,7 @@ export async function listStudioApps(
 		} finally {
 			plugin.currentProjectName = previousProject;
 		}
-	} catch (error) {
-		console.log('[studio]', 'list-projects-failed', error);
+	} catch {
 		return [];
 	}
 }

@@ -127,7 +127,7 @@ export async function loadStudioInsights(
 			})
 		})),
 		suggestions: Array.isArray(res.json?.suggestions)
-			? res.json!.suggestions.map((item) => suggestionCopy(plugin, item)).filter(Boolean)
+			? res.json.suggestions.map((item) => suggestionCopy(plugin, item)).filter(Boolean)
 			: []
 	};
 }

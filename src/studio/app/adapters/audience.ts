@@ -12,8 +12,7 @@ import {
 	asNumber,
 	asString,
 	formatDay,
-	moneyLabel,
-	studioError
+	moneyLabel
 } from './studio-api';
 
 function tagsFor(row: Record<string, unknown>): AudiencePersonRow['tags'] {

@@ -102,8 +102,12 @@ export async function captureStudioSitePreview(url: string): Promise<string | nu
 		if (result) previewCache.set(trimmed, result);
 	});
 	const queued: Promise<void> = run.then(
-		() => undefined,
-		() => undefined
+		(): void => {
+			return;
+		},
+		(): void => {
+			return;
+		}
 	);
 	captureQueue = queued;
 	await run;

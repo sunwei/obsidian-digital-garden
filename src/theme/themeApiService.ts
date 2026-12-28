@@ -241,7 +241,7 @@ async function coreCatalog(plugin: FridayPlugin, cachedOnly: boolean): Promise<C
 		cachedOnly,
 		{ guest: (auth?.kind ?? plugin.settings.mdfKeyKind) === 'guest' }
 	);
-	return themes as CatalogEntry[] | null;
+	return themes;
 }
 
 export const themeApiService = {

@@ -5,7 +5,6 @@ import type {
 	AccessKeyEditorSaveResult,
 	AccessPersonSuggestion,
 	AccessResourceChoice,
-	GrantAccessDraft,
 	GrantAccessOptions,
 	GrantAccessResult
 } from '@mdfriday/ui/access-shared';
@@ -154,17 +153,11 @@ export type GrantAccessCreateResult =
 
 export async function createGrantedAccessKey(
 	plugin: FridayPlugin,
-	draft: GrantAccessDraft
+	draft: AccessKeyEditorDraft
 ): Promise<GrantAccessCreateResult> {
 	const projectName = await firstProjectName(plugin);
 	if (!projectName) return { ok: false, message: studioT(plugin, 'project_unavailable') };
-	return createStudioAccessKey(plugin, projectName, {
-		resourceIds: draft.resourceIds,
-		personEmail: draft.personEmail,
-		personName: draft.personName,
-		duration: draft.duration,
-		expiresAt: draft.expiresAt
-	} as AccessKeyEditorDraft);
+	return createStudioAccessKey(plugin, projectName, draft);
 }
 
 export type SaveAccessKeyEditorResult =

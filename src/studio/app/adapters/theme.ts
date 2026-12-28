@@ -5,7 +5,6 @@ import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import { resolveSiteBaseUrl } from '../../../cloudflare-env';
 import { themeApiService } from '../../../theme/themeApiService';
-import { buildThemeConfigPatch } from '../../../theme/theme-config';
 import type { CatalogEntry } from '../../../theme/types';
 import { authToken } from './manage-data';
 
@@ -169,10 +168,8 @@ export async function applyStudioTheme(
 			return false;
 		}
 		await mgr.syncUserStaticConfig(projectName, theme);
-		console.log('[studio]', 'theme-apply', projectName, theme.slug);
 		return true;
 	} catch (error) {
-		console.log('[studio]', 'theme-apply-failed', error);
 		new Notice(error instanceof Error ? error.message : studioT(plugin, 'theme_apply_failed'));
 		return false;
 	}
