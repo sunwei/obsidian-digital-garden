@@ -200,16 +200,15 @@
 		domainsLoaded = true;
 	}
 
-	async function syncFromHost() {
-		const mgr = plugin.projectServiceManager;
-		if (mgr && plugin.settings.mdfKey && !plugin.settings.mdfAccountSignedOut) {
-			await mgr.refreshCloudflareAccount();
-		} else if (!plugin.settings.mdfKey) {
-			await ensureGuestSession();
-		}
-		syncAuthFromPlugin();
+	async function refreshCurrentPage() {
 		await refreshApps({ silent: true });
 		if (nav === 'domains') await refreshDomains();
+	}
+
+	async function applyAccountUpdate() {
+		stopClaimPoll();
+		syncAuthFromPlugin();
+		await refreshCurrentPage();
 	}
 
 	function stopClaimPoll() {
@@ -229,8 +228,14 @@
 					stopClaimPoll();
 					return;
 				}
-				await syncFromHost();
-				if (authStatus === 'authenticated') stopClaimPoll();
+				const mgr = plugin.projectServiceManager;
+				if (mgr && plugin.settings.mdfKey) {
+					await mgr.refreshCloudflareAccount();
+				}
+				syncAuthFromPlugin();
+				if (authStatus === 'authenticated') {
+					await applyAccountUpdate();
+				}
 			})();
 		}, 2500);
 	}
@@ -246,17 +251,9 @@
 
 	onMount(() => {
 		plugin.studioComponent = {
-			onAccountUpdated: async () => {
-				plugin.settings.mdfAccountSignedOut = false;
-				await plugin.saveSettings();
-				await syncFromHost();
-			},
+			onAccountUpdated: () => applyAccountUpdate(),
 			openApp: (request) => openAppWithPreview(request)
 		};
-		const onFocus = () => {
-			void syncFromHost();
-		};
-		window.addEventListener('focus', onFocus);
 		const langRef = plugin.app.workspace.on('friday:language-changed', () => {
 			i18nTick += 1;
 			syncAuthFromPlugin();
@@ -274,7 +271,6 @@
 		})();
 		return () => {
 			stopClaimPoll();
-			window.removeEventListener('focus', onFocus);
 			plugin.app.workspace.offref(langRef);
 			if (plugin.studioComponent) {
 				plugin.studioComponent = undefined;

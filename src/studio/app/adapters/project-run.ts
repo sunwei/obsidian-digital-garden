@@ -1,4 +1,5 @@
 import { Notice } from 'obsidian';
+import type { WorkspaceProjectState } from '@mdfriday/core';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import { resolvePublicBaseUrl } from '../../../cloudflare-env';
@@ -124,7 +125,7 @@ export function mapPublishProgress(
 export async function loadStudioProjectContext(
 	plugin: FridayPlugin,
 	projectName: string,
-	options: { cachedOnly?: boolean } = {}
+	options: { cachedOnly?: boolean; states?: WorkspaceProjectState[] } = {}
 ): Promise<StudioProjectContext> {
 	plugin.currentProjectName = projectName;
 	const foundry = plugin.foundryPublishService;
@@ -135,9 +136,11 @@ export async function loadStudioProjectContext(
 				workspacePath: plugin.absWorkspacePath,
 				projectName
 			});
-			const states = options.cachedOnly
-				? await readCachedStudioProjectStates(plugin)
-				: await loadStudioProjectStates(plugin);
+			const states =
+				options.states ??
+				(options.cachedOnly
+					? await readCachedStudioProjectStates(plugin)
+					: await loadStudioProjectStates(plugin));
 			const state = states.find((item) => item.name === projectName);
 			// A siteId is assigned when the remote project is registered, including drafts.
 			// Only a remotely published project has a live public address.

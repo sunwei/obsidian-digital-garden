@@ -254,6 +254,7 @@ export default class FridayPlugin extends Plugin {
 
 	// Dynamic module references for PC-only features
 	private themeApiService?: typeof import("./theme/themeApiService").themeApiService
+	private lastFoundryGlobalConfig: { downloadServer: string; publishMethod: string } | null = null;
 
 	async onload() {
 		this.pluginDir = `${this.manifest.dir}`;
@@ -1392,6 +1393,18 @@ export default class FridayPlugin extends Plugin {
 		}
 		
 		try {
+			const next = {
+				downloadServer: this.settings.downloadServer,
+				publishMethod: 'cloudflare',
+			};
+			if (
+				this.lastFoundryGlobalConfig &&
+				this.lastFoundryGlobalConfig.downloadServer === next.downloadServer &&
+				this.lastFoundryGlobalConfig.publishMethod === next.publishMethod
+			) {
+				return;
+			}
+
 			const config = this.foundryGlobalConfigService;
 			const workspace = this.absWorkspacePath;
 			const setMany = (
@@ -1400,13 +1413,14 @@ export default class FridayPlugin extends Plugin {
 
 			if (typeof setMany === 'function') {
 				await setMany.call(config, workspace, {
-					'site.downloadServer': this.settings.downloadServer,
-					'publish.method': 'cloudflare',
+					'site.downloadServer': next.downloadServer,
+					'publish.method': next.publishMethod,
 				});
 			} else {
-				await config.set(workspace, 'site.downloadServer', this.settings.downloadServer);
-				await config.set(workspace, 'publish.method', 'cloudflare');
+				await config.set(workspace, 'site.downloadServer', next.downloadServer);
+				await config.set(workspace, 'publish.method', next.publishMethod);
 			}
+			this.lastFoundryGlobalConfig = next;
 		} catch (error) {
 			console.error('[Friday] Error saving settings to Global Config:', error);
 		}
@@ -1436,6 +1450,22 @@ export default class FridayPlugin extends Plugin {
 					: undefined;
 			if (downloadServer === 'global' || downloadServer === 'east') {
 				this.settings.downloadServer = downloadServer;
+			}
+			const publishConfig = foundryConfig['publish'];
+			const publishMethod =
+				publishConfig &&
+				typeof publishConfig === 'object' &&
+				'method' in publishConfig
+					? (publishConfig as { method?: unknown }).method
+					: undefined;
+			if (
+				(downloadServer === 'global' || downloadServer === 'east') &&
+				publishMethod === 'cloudflare'
+			) {
+				this.lastFoundryGlobalConfig = {
+					downloadServer,
+					publishMethod: 'cloudflare',
+				};
 			}
 		} catch (error) {
 			console.error('[Friday] Error loading settings from Global Config:', error);

@@ -106,16 +106,14 @@ export async function listStudioApps(
 		const stateByName = new Map(states.map((state) => [state.name, state]));
 		const previousProject = plugin.currentProjectName;
 		try {
-			const latest = options.cachedOnly
-				? visible
-				: ((await manager.listProjects()) as ListedProject[]).filter(
-						(p) => p.name && !p.name.startsWith(HIDDEN_PREFIX)
-					);
 			return await Promise.all(
-				latest.map(async (project) => {
+				visible.map(async (project) => {
 					const info = await listedProject(plugin, project);
 					const state = stateByName.get(project.name);
-					const ctx = await loadStudioProjectContext(plugin, project.name);
+					const ctx = await loadStudioProjectContext(plugin, project.name, {
+						cachedOnly: options.cachedOnly === true,
+						states
+					});
 					const liveUrl =
 						state?.published && state.status === 'published' && !state.disabled ? ctx.liveUrl : '';
 					return mapProjectToApp(plugin, info, liveUrl, state);

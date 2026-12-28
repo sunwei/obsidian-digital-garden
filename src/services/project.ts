@@ -33,6 +33,12 @@ import { stageBrandAssets } from '../branding/stage-brand-assets';
 import { classifyBuildError, reportBuildEvent } from './build-analytics';
 import { toVaultRelativePath } from './project-path';
 
+function sameStringList(left: string[] | null, right: string[] | null): boolean {
+	if (left === right) return true;
+	if (!left || !right || left.length !== right.length) return false;
+	return left.every((value, index) => value === right[index]);
+}
+
 import {
 	computeCanonicalHost,
 	computeCustomBaseUrl,
@@ -553,44 +559,69 @@ export class ProjectServiceManager {
 				return { success: false, error: 'account response missing kind/plan' };
 			}
 
-			this.plugin.settings.mdfKeyKind = account.kind === 'user' ? 'user' : 'guest';
-			this.plugin.settings.mdfKeyPlan = account.plan;
-			this.plugin.settings.mdfAccountEmail =
+			const nextKind = account.kind === 'user' ? 'user' : 'guest';
+			const nextEmail =
 				typeof account.email === 'string' && account.email.trim()
 					? account.email.trim()
 					: null;
-			this.plugin.settings.mdfStorageBytes =
+			const nextStorageBytes =
 				typeof account.storageBytes === 'number' ? account.storageBytes : 0;
-			this.plugin.settings.mdfQuotaStorageBytes =
+			const nextQuotaStorageBytes =
 				typeof account.quota?.storageBytes === 'number'
 					? account.quota.storageBytes
 					: null;
-			this.plugin.settings.mdfContentExpiresAt =
+			const nextContentExpiresAt =
 				typeof account.contentExpiresAt === 'number' ? account.contentExpiresAt : null;
-			this.plugin.settings.mdfProjectCount =
+			const nextProjectCount =
 				typeof account.projectCount === 'number' ? account.projectCount : 0;
-			this.plugin.settings.mdfQuotaMaxProjects =
+			const nextQuotaMaxProjects =
 				account.quota?.maxProjects === null
 					? null
 					: typeof account.quota?.maxProjects === 'number'
 						? account.quota.maxProjects
 						: null;
-			this.plugin.settings.mdfQuotaRetentionDays =
+			const nextQuotaRetentionDays =
 				account.quota?.retentionDays === null
 					? null
 					: typeof account.quota?.retentionDays === 'number'
 						? account.quota.retentionDays
 						: null;
-			this.plugin.settings.mdfQuotaMaxCustomDomains =
+			const nextQuotaMaxCustomDomains =
 				typeof account.quota?.maxCustomDomains === 'number'
 					? account.quota.maxCustomDomains
 					: null;
-			this.plugin.settings.mdfQuotaFeatures = Array.isArray(account.quota?.features)
+			const nextQuotaFeatures = Array.isArray(account.quota?.features)
 				? account.quota.features
 				: null;
+			const unchanged =
+				this.plugin.settings.mdfKeyKind === nextKind &&
+				this.plugin.settings.mdfKeyPlan === account.plan &&
+				this.plugin.settings.mdfAccountEmail === nextEmail &&
+				this.plugin.settings.mdfStorageBytes === nextStorageBytes &&
+				this.plugin.settings.mdfQuotaStorageBytes === nextQuotaStorageBytes &&
+				this.plugin.settings.mdfContentExpiresAt === nextContentExpiresAt &&
+				this.plugin.settings.mdfProjectCount === nextProjectCount &&
+				this.plugin.settings.mdfQuotaMaxProjects === nextQuotaMaxProjects &&
+				this.plugin.settings.mdfQuotaRetentionDays === nextQuotaRetentionDays &&
+				this.plugin.settings.mdfQuotaMaxCustomDomains === nextQuotaMaxCustomDomains &&
+				sameStringList(this.plugin.settings.mdfQuotaFeatures, nextQuotaFeatures);
 
-			this.plugin.setCloudflareKey(key, account.kind === 'user' ? 'user' : 'guest');
-			await this.plugin.saveSettings();
+			this.plugin.settings.mdfKeyKind = nextKind;
+			this.plugin.settings.mdfKeyPlan = account.plan;
+			this.plugin.settings.mdfAccountEmail = nextEmail;
+			this.plugin.settings.mdfStorageBytes = nextStorageBytes;
+			this.plugin.settings.mdfQuotaStorageBytes = nextQuotaStorageBytes;
+			this.plugin.settings.mdfContentExpiresAt = nextContentExpiresAt;
+			this.plugin.settings.mdfProjectCount = nextProjectCount;
+			this.plugin.settings.mdfQuotaMaxProjects = nextQuotaMaxProjects;
+			this.plugin.settings.mdfQuotaRetentionDays = nextQuotaRetentionDays;
+			this.plugin.settings.mdfQuotaMaxCustomDomains = nextQuotaMaxCustomDomains;
+			this.plugin.settings.mdfQuotaFeatures = nextQuotaFeatures;
+
+			this.plugin.setCloudflareKey(key, nextKind);
+			if (!unchanged) {
+				await this.plugin.saveSettings();
+			}
 			return { success: true, kind: account.kind, plan: account.plan };
 		} catch (e) {
 			return {
