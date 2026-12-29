@@ -248,8 +248,8 @@ async function loadAudienceSiteUrls(
 				urls.set(projectName, normalizeNewsletterUrl((await pending).liveUrl));
 			})
 		);
-	} catch (error) {
-		console.log('[studio]', 'campaign-site-urls-failed', error);
+	} catch {
+		// The site URL is optional; the user can still enter one.
 	}
 	return urls;
 }
