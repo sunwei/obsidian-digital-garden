@@ -11,12 +11,26 @@ import {
 	mdfridayService,
 	planCommerceStubs,
 	planContentOverlay,
+	resolveCommerceEnabled,
 	salesStatusFromOverview,
 	stubMarkdown,
 	vaultHasCommerceNote,
 } from '../src/commerce/commerce-core.ts';
 
 describe('commerce config (enable + services.mdfriday)', () => {
+	it('enables commerce when the project has products', () => {
+		const off = { commerce: { enable: false } };
+		assert.equal(resolveCommerceEnabled(off, 1), true);
+		assert.equal(resolveCommerceEnabled({}, 2), true);
+		assert.equal(resolveCommerceEnabled(off, 0), false);
+		assert.equal(resolveCommerceEnabled({ commerce: { enable: true } }, 0), true);
+		const next = applyCommerceConfig(off, mdfridayService('p_1', 'https://api.test'), false, {
+			enable: resolveCommerceEnabled(off, 1),
+		});
+		assert.deepEqual(next.commerce, { enable: true });
+		assert.deepEqual(next.params.navLinks, [{ title: 'Store', url: '/store.html' }]);
+	});
+
 	it('writes project and endpoint under services.mdfriday', () => {
 		const shell = mdfridayService('p_abc', 'https://api.fsky.top/');
 		assert.equal(shell.project, 'p_abc');

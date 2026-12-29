@@ -1,5 +1,5 @@
 /**
- * Staging creator bootstrap for Garden access E2E (Dashboard + plugin publish).
+ * Staging creator bootstrap for Garden access E2E (plugin publish + Access API).
  *
  * Same pattern as Cloudflare E2E-10 / test-kit `bootstrapUser` + `createKey`:
  * insert a real users row in staging D1, mint a user JWT with JWT_SECRET from
@@ -22,7 +22,7 @@ export interface StagingCreator {
 	userId: string;
 	email: string;
 	plan: string;
-	/** User JWT — Dashboard session + creator Access API */
+	/** User JWT — creator Access API */
 	token: string;
 	/** MDF_ key — GardenPluginDriver publish */
 	mdfKey: string;

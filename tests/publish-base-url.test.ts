@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { buildInitialProjectConfig } from '../src/services/initial-project-config.ts';
 import {
+	canonicalPublicSiteUrl,
 	computeCanonicalHost,
 	computeCustomBaseUrl,
 	computeCustomPublicUrl,
@@ -53,6 +54,20 @@ describe('publish base URL helpers (pure)', () => {
 		assert.equal(computeCanonicalHost(''), '');
 		assert.equal(computeCanonicalHost('/relative'), '');
 		assert.equal(computeCanonicalHost('ftp://x.example'), '');
+	});
+
+	it('studio live URL drops Hugo index.html and keeps a directory slash', () => {
+		assert.equal(
+			canonicalPublicSiteUrl('https://share.fsky.top/s/yJh7hC/index.html'),
+			'https://share.fsky.top/s/yJh7hC/',
+		);
+		assert.equal(
+			canonicalPublicSiteUrl('https://share.fsky.top/s/yJh7hC/index.html/'),
+			'https://share.fsky.top/s/yJh7hC/',
+		);
+		assert.equal(canonicalPublicSiteUrl('https://blog.example.com'), 'https://blog.example.com/');
+		assert.equal(canonicalPublicSiteUrl(''), '');
+		assert.equal(canonicalPublicSiteUrl('/relative'), '');
 	});
 });
 

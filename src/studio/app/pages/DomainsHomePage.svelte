@@ -9,11 +9,26 @@
 		i18nTick?: number;
 		domains: DomainRow[];
 		loading?: boolean;
+		usedSlots?: number;
+		maxSlots?: number;
+		canAddSlot?: boolean;
 		onAdd?: () => void;
+		onAddSlot?: () => void;
 		onSelect?: (domain: DomainRow) => void;
 	}
 
-	let { plugin, i18nTick = 0, domains, loading = false, onAdd, onSelect }: Props = $props();
+	let {
+		plugin,
+		i18nTick = 0,
+		domains,
+		loading = false,
+		usedSlots = 0,
+		maxSlots = 0,
+		canAddSlot = false,
+		onAdd,
+		onAddSlot,
+		onSelect
+	}: Props = $props();
 
 	const t = $derived.by(() => {
 		void i18nTick;
@@ -26,8 +41,14 @@
 		<div class="domains-page__intro">
 			<h1 id="domains-heading" class="domains-page__title">{t('domains_title')}</h1>
 			<p class="domains-page__desc">{t('domains_desc')}</p>
+			<p class="domains-page__desc">{t('domains_usage', { used: usedSlots, max: maxSlots })}</p>
 		</div>
 		<div class="domains-page__actions">
+			{#if canAddSlot}
+				<Button size="lg" variant="secondary" class="rounded-full px-4 font-semibold" onclick={onAddSlot}>
+					{t('domains_add_slot')}
+				</Button>
+			{/if}
 			<Button size="lg" class="rounded-full px-4 font-semibold" onclick={onAdd}>
 				{t('domains_add')}
 			</Button>

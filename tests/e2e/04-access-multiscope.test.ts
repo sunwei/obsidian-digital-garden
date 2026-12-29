@@ -1,5 +1,5 @@
 /**
- * G4 — Multi-scope + Dashboard (staging):
+ * G4 — Multi-scope access keys (staging):
  * Homepage public + two independent scopes (docs, members) →
  * publish as staging creator → home readable / both details locked →
  * Access API issues a key granted to BOTH resources → unlocks both →
@@ -9,7 +9,7 @@
  * Does not replace G2 (guest root-protect). Skips when E2E_SKIP=1 or
  * staging creator prereqs missing (cloudflare/.staging.vars + wrangler).
  *
- *   MDF_E2E_ENV=staging node --test --test-timeout=480000 tests/e2e/04-access-multiscope-dashboard.test.ts
+ *   MDF_E2E_ENV=staging node --test --test-timeout=480000 tests/e2e/04-access-multiscope.test.ts
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -56,7 +56,7 @@ describe(
 	() => {
 		if (skip) {
 			it(`skipped: ${skipReason}`, () => {
-				console.log(`SKIP G4 multi-scope Dashboard E2E: ${skipReason}`);
+				console.log(`SKIP G4 multi-scope access E2E: ${skipReason}`);
 			});
 			return;
 		}

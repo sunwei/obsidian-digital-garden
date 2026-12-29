@@ -1,7 +1,7 @@
 import type { Browser, Page } from 'playwright';
 import type { CommerceApi } from './api.ts';
 import { isClaimSuccessUrl, openClaimSuccess, payOnCreemCheckout } from './pay.ts';
-import { normalizeAccessKey } from './sanitize.ts';
+import { normalizeAccessKey, redactPageText, redactUrl } from './sanitize.ts';
 
 function sleep(ms: number) {
 	return new Promise((r) => setTimeout(r, ms));
@@ -90,7 +90,18 @@ async function finishClaimNavigation(
 	if (!isClaimSuccessUrl(page.url()) && claimUrl) {
 		await openClaimSuccess(page, claimUrl);
 	}
-	if (!pay.ok && !isClaimSuccessUrl(page.url())) throw new Error(pay.blocked);
+	if (!pay.ok) throw new Error(pay.blocked);
+}
+
+async function waitForPurchaseKey(page: Page): Promise<void> {
+	try {
+		await page.locator('.mdf-purchase__key').waitFor({ state: 'visible', timeout: 90_000 });
+	} catch {
+		const text = await page.locator('body').innerText().catch(() => '');
+		throw new Error(
+			`purchase Key not shown at ${redactUrl(page.url())}: ${redactPageText(text)}`,
+		);
+	}
 }
 
 function siteUrl(publicBaseUrl: string, rel: string): string {
@@ -159,7 +170,7 @@ export async function readerPurchaseAndUnlock(
 		const token = success.searchParams.get('t') || '';
 		if (!intentId || !token) throw new Error('purchase success URL missing ci/t');
 
-		await page.locator('.mdf-purchase__key').waitFor({ state: 'visible', timeout: 180_000 });
+		await waitForPurchaseKey(page);
 		let key = normalizeAccessKey(await page.locator('.mdf-purchase__key').innerText());
 		let unlockUrl: string | null | undefined;
 		if (!key || key.length < 8) {
@@ -247,7 +258,7 @@ export async function readerPurchaseFromStoreAndUnlock(
 		const token = success.searchParams.get('t') || '';
 		if (!intentId || !token) throw new Error('store purchase success URL missing ci/t');
 
-		await page.locator('.mdf-purchase__key').waitFor({ state: 'visible', timeout: 180_000 });
+		await waitForPurchaseKey(page);
 		let key = normalizeAccessKey(await page.locator('.mdf-purchase__key').innerText());
 		if (!key || key.length < 8) {
 			const claim = await claimUntilReady(opts.api, intentId, token, success.search);

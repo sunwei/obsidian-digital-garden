@@ -9,7 +9,7 @@ import {
 	applyCommerceConfig,
 	applyHostingParams,
 	applyStoreCatalogToParams,
-	isCommerceEnabled,
+	resolveCommerceEnabled,
 	isCommerceSiteParams,
 	isZhLocale,
 	mdfridayService,
@@ -488,6 +488,12 @@ function readOfferImageUrl(o: Record<string, unknown>): string | null {
 	return null;
 }
 
+type StoreProducts = {
+	/** Non-archived products of the project, drafts included. */
+	productCount: number;
+	offers: StoreOfferSnap[];
+};
+
 /** Auth-list sellable offers for build-time store snapshot. */
 export async function fetchStoreOfferSnapshot(
 	plugin: FridayPlugin,
@@ -495,15 +501,25 @@ export async function fetchStoreOfferSnapshot(
 ): Promise<StoreOfferSnap[]> {
 	const auth = await userToken(plugin);
 	if (!auth || auth.kind === 'guest') return [];
+	return (await fetchStoreProducts(plugin, auth.token, projectId)).offers;
+}
+
+async function fetchStoreProducts(
+	plugin: FridayPlugin,
+	token: string,
+	projectId: string,
+): Promise<StoreProducts> {
 	const products = await apiJson(
 		plugin,
-		auth.token,
+		token,
 		'GET',
 		`/v1/projects/${encodeURIComponent(projectId)}/products`,
 	);
 	if (products.status === 200 && products.json && Array.isArray(products.json.products)) {
-		return products.json.products
-			.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
+		const rows = products.json.products.filter(
+			(row): row is Record<string, unknown> => !!row && typeof row === 'object',
+		);
+		const offers = rows
 			.filter((row) => row.status === 'active')
 			.map((row) => {
 				const price = (row.price ?? {}) as Record<string, unknown>;
@@ -526,20 +542,25 @@ export async function fetchStoreOfferSnapshot(
 				} satisfies StoreOfferSnap;
 			})
 			.filter((row) => row.id && row.prices[0].id);
+		return {
+			productCount: rows.filter((row) => row.status !== 'archived').length,
+			offers,
+		};
 	}
 	const r = await apiJson(
 		plugin,
-		auth.token,
+		token,
 		'GET',
 		`/v1/projects/${encodeURIComponent(projectId)}/offers?status=active`,
 	);
-	if (r.status !== 200 || !r.json) return [];
+	if (r.status !== 200 || !r.json) return { productCount: 0, offers: [] };
 	const raw = Array.isArray(r.json.offers)
 		? r.json.offers
 		: Array.isArray(r.json.items)
 			? r.json.items
 			: [];
-	return raw.map(parseStoreOfferSnap).filter((o): o is StoreOfferSnap => !!o);
+	const offers = raw.map(parseStoreOfferSnap).filter((o): o is StoreOfferSnap => !!o);
+	return { productCount: offers.length, offers };
 }
 
 function parseOrderRow(raw: unknown): OrderRow | null {
@@ -790,18 +811,21 @@ export async function syncCommerceOnPublish(
 	},
 ): Promise<void> {
 	try {
-		const config = await ctx.getConfig(ctx.projectName);
-		const params = (config.params && typeof config.params === 'object' ? config.params : {}) as Record<
-			string,
-			unknown
-		>;
-		const hostedParams = applyHostingParams(params, ctx.hostingMode);
-
 		if (ctx.auth.kind === 'guest') {
-			await ctx.saveConfig(ctx.projectName, 'params', hostedParams);
+			const guestConfig = await ctx.getConfig(ctx.projectName);
+			const guestParams = (
+				guestConfig.params && typeof guestConfig.params === 'object' ? guestConfig.params : {}
+			) as Record<string, unknown>;
+			await ctx.saveConfig(ctx.projectName, 'params', applyHostingParams(guestParams, ctx.hostingMode));
 			return;
 		}
 
+		const storeProductsRequest = fetchStoreProducts(plugin, ctx.auth.token, ctx.projectId).catch(
+			(e: unknown): StoreProducts => {
+				console.warn('[commerce] store offer snapshot failed', e);
+				return { productCount: 0, offers: [] };
+			},
+		);
 		let shell: MDFridayService | null = null;
 		let failed = false;
 		try {
@@ -817,23 +841,29 @@ export async function syncCommerceOnPublish(
 				? plugin.i18n.getCurrentLanguage()
 				: '';
 		const storeNavTitle = isZhLocale(lang) ? '商店' : 'Store';
-		const enable = isCommerceEnabled(config);
-		const next = applyCommerceConfig({ ...config, params: hostedParams }, shell, failed, {
-			storeNavTitle,
-			enable,
-		});
+		const storeProducts = await storeProductsRequest;
+		// Preview stamp can start before Manage ▸ Store writes commerce.enable.
+		// Re-read after the network round-trip so a stale snapshot cannot turn selling off.
+		const latest = await ctx.getConfig(ctx.projectName);
+		const latestParams = (
+			latest.params && typeof latest.params === 'object' ? latest.params : {}
+		) as Record<string, unknown>;
+		const enable = resolveCommerceEnabled(latest, storeProducts.productCount);
+		const next = applyCommerceConfig(
+			{ ...latest, params: applyHostingParams(latestParams, ctx.hostingMode) },
+			shell,
+			failed,
+			{
+				storeNavTitle,
+				enable,
+			},
+		);
 
 		let stampedParams = next.params;
 		if (enable && !failed) {
 			const profile = storeProfileForStamp(plugin.settings.storeProfile);
-			let offers: StoreOfferSnap[] = [];
-			try {
-				offers = await fetchStoreOfferSnapshot(plugin, ctx.projectId);
-			} catch (e) {
-				console.warn('[commerce] store offer snapshot failed', e);
-			}
 			const localCovers = plugin.settings.offerImagePaths ?? {};
-			offers = offers.map((o) => {
+			const offers = storeProducts.offers.map((o) => {
 				if (o.imageUrl) return o;
 				const local = localCovers[o.id];
 				return local ? { ...o, imageUrl: local } : o;

@@ -22,6 +22,24 @@ export function isClaimSuccessUrl(url: string): boolean {
 	}
 }
 
+function successUrlFromCheckout(url: string): string {
+	try {
+		return new URL(url).searchParams.get('success_url') || '';
+	} catch {
+		return '';
+	}
+}
+
+async function paidReturnPage(page: Page): Promise<boolean> {
+	try {
+		if (/\/return\/?$/.test(new URL(page.url()).pathname)) return true;
+	} catch {
+		/* ignore malformed URL */
+	}
+	const text = await visibleText(page);
+	return /Thank you for your payment/i.test(text);
+}
+
 function checkoutRefFromUrl(url: string): string | null {
 	try {
 		const parsed = new URL(url);
@@ -249,6 +267,7 @@ export async function payOnCreemCheckout(
 		await page.goto(opts.checkoutUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
 	}
 	const checkoutRef = checkoutRefFromUrl(opts.checkoutUrl || page.url());
+	let checkoutSuccessUrl = successUrlFromCheckout(opts.checkoutUrl || page.url());
 
 	const nameInput = page.locator('#name');
 	for (let attempt = 0; attempt < 4; attempt++) {
@@ -356,6 +375,7 @@ export async function payOnCreemCheckout(
 			return !!btn && !(btn as HTMLButtonElement).disabled;
 		}, { timeout: 20_000 })
 		.catch(() => undefined);
+	if (!checkoutSuccessUrl) checkoutSuccessUrl = successUrlFromCheckout(page.url());
 	await payBtn.click();
 
 	const ref = checkoutRefFromUrl(page.url()) || checkoutRef;
@@ -376,6 +396,14 @@ export async function payOnCreemCheckout(
 				via: 'creem_getCheckout',
 			};
 		}
+		if ((await paidReturnPage(page)) && isClaimSuccessUrl(checkoutSuccessUrl)) {
+			await openClaimSuccess(page, checkoutSuccessUrl);
+			return {
+				ok: true,
+				successUrl: isClaimSuccessUrl(page.url()) ? page.url() : checkoutSuccessUrl,
+				via: 'redirect',
+			};
+		}
 
 		if (!refillTried && (await hasInvalidCard(page))) {
 			refillTried = true;
@@ -391,6 +419,15 @@ export async function payOnCreemCheckout(
 			}
 		}
 		await sleep(2_000);
+	}
+
+	if ((await paidReturnPage(page)) && isClaimSuccessUrl(checkoutSuccessUrl)) {
+		await openClaimSuccess(page, checkoutSuccessUrl);
+		return {
+			ok: true,
+			successUrl: isClaimSuccessUrl(page.url()) ? page.url() : checkoutSuccessUrl,
+			via: 'redirect',
+		};
 	}
 
 	const text = await visibleText(page);

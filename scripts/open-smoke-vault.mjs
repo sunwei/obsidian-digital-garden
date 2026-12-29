@@ -129,6 +129,7 @@ async function seedPlan(planName) {
 			mdfKeyPlan: account?.plan || spec.plan,
 			mdfKeyEnv: 'staging',
 			mdfAccountEmail: account?.email || creator.email,
+			mdfAccountSignedOut: false,
 			mdfStorageBytes:
 				typeof account?.storageBytes === 'number' ? account.storageBytes : 0,
 			mdfQuotaStorageBytes:
@@ -208,6 +209,7 @@ function seedGuest() {
 			mdfKeyPlan: null,
 			mdfKeyEnv: 'staging',
 			mdfAccountEmail: null,
+			mdfAccountSignedOut: false,
 			mdfContentExpiresAt: null,
 			mdfQuotaFeatures: [],
 			mdfQuotaMaxCustomDomains: 0,

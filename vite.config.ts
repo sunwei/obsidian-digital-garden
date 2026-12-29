@@ -1,14 +1,14 @@
-import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
-import { mdfUiRoot, mdfUiSrcAliases } from '../ui/apps/shared/mdf-ui-aliases.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const uiRoot = mdfUiRoot();
+const uiPkgDir = path.join(__dirname, 'node_modules', '@mdfriday', 'ui');
+const uiRoot = realpathSync(uiPkgDir);
 const uiRequire = createRequire(path.join(uiRoot, 'package.json'));
 const prodOutDir = path.join(__dirname, 'dist');
 const smokePluginDir = path.join(__dirname, 'tests', 'smoke-vault', '.obsidian', 'plugins', 'mdfriday-garden');
@@ -67,9 +67,9 @@ const nodeExternals = [
 ];
 
 /**
- * Garden compiles `@mdfriday/ui` from `../ui/src`. Bare imports in those files
- * (`@lucide/svelte/icons/star`, `bits-ui`, …) must resolve from the UI package,
- * not from Garden's own dependencies.
+ * Garden bundles the installed `@mdfriday/ui` package. Bare imports in those
+ * files (`@lucide/svelte/icons/star`, `bits-ui`, …) must resolve from the UI
+ * package, not from Garden's own dependencies.
  */
 function resolveUiPackageDeps(): Plugin {
 	const gardenPkg = path.join(__dirname, 'package.json');
@@ -77,7 +77,7 @@ function resolveUiPackageDeps(): Plugin {
 		name: 'resolve-ui-package-deps',
 		enforce: 'pre',
 		async resolveId(id, importer) {
-			if (!importer?.startsWith(uiRoot)) return null;
+			if (!importer || (!importer.startsWith(uiRoot) && !importer.startsWith(uiPkgDir))) return null;
 			if (id.startsWith('.') || path.isAbsolute(id) || id.startsWith('\0')) return null;
 			// Keep one client Svelte runtime with Garden's `mount()`.
 			// Node `require.resolve('svelte')` lands on index-server.js and breaks setContext.
@@ -171,8 +171,6 @@ export default defineConfig(({ mode }) => {
 		],
 		resolve: {
 			alias: {
-				...mdfUiSrcAliases(),
-				$lib: path.join(uiRoot, 'src/lib'),
 				events: path.resolve(__dirname, 'node_modules/events/events.js'),
 				jszip: path.resolve(__dirname, 'node_modules/jszip/lib/index.js'),
 				setimmediate: path.resolve(__dirname, 'src/shims/setimmediate.cjs'),

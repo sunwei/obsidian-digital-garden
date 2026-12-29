@@ -43,9 +43,10 @@ describe('Studio access contract', () => {
 	});
 
 	it('resource metadata omits page counts', () => {
-		const access = read('../ui/src/patterns/access-shared/types.ts');
-		const store = read('../ui/src/patterns/store-shared/types.ts');
-		const resources = read('../ui/src/patterns/manage-resources/manage-resources.svelte');
+		const uiRoot = join(root, 'node_modules/@mdfriday/ui');
+		const access = readFileSync(join(uiRoot, 'dist/patterns/access-shared/types.js'), 'utf8');
+		const store = readFileSync(join(uiRoot, 'dist/patterns/store-shared/types.js'), 'utf8');
+		const resources = readFileSync(join(uiRoot, 'dist/patterns/manage-resources/manage-resources.svelte'), 'utf8');
 		const accessMeta = access.slice(access.indexOf('export function accessResourceMeta'));
 		const storeMeta = store.slice(store.indexOf('export function productResourceMeta'));
 		assert.doesNotMatch(accessMeta.split('\n}')[0], /pageCount/);

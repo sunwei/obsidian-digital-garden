@@ -8,12 +8,16 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
+	copyFileSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 	readFileSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -83,6 +87,41 @@ export function writeE2eObsidianJson(userDataDir: string, vaultPath: string, vau
 	};
 	writeFileSync(path.join(userDataDir, 'obsidian.json'), JSON.stringify(cfg));
 	return vaultId;
+}
+
+/**
+ * Fresh --user-data-dir starts on the installer asar (currently 1.8.10).
+ * The plugin requires minAppVersion 1.13.0, so that first session shows
+ * "Failed to load plugin". Copy the already-downloaded updated asar so
+ * Obsidian boots on the same version as the normal desktop session.
+ */
+export function seedUpdatedObsidianAsar(userDataDir: string): string | null {
+	const searchDirs = [
+		path.join(homedir(), 'Library/Application Support/obsidian'),
+		userDataDir,
+	];
+	let best: { src: string; name: string; version: number[] } | null = null;
+	for (const dir of searchDirs) {
+		if (!existsSync(dir)) continue;
+		for (const name of readdirSync(dir)) {
+			const match = /^obsidian-(\d+)\.(\d+)\.(\d+)\.asar$/.exec(name);
+			if (!match) continue;
+			const version = [Number(match[1]), Number(match[2]), Number(match[3])];
+			if (
+				!best ||
+				version[0] > best.version[0] ||
+				(version[0] === best.version[0] && version[1] > best.version[1]) ||
+				(version[0] === best.version[0] && version[1] === best.version[1] && version[2] > best.version[2])
+			) {
+				best = { src: path.join(dir, name), name, version };
+			}
+		}
+	}
+	if (!best || !existsSync(best.src) || statSync(best.src).size < 1_000_000) return null;
+	mkdirSync(userDataDir, { recursive: true });
+	const dest = path.join(userDataDir, best.name);
+	if (path.resolve(best.src) !== path.resolve(dest)) copyFileSync(best.src, dest);
+	return best.name;
 }
 
 export interface ObsidianSession {
@@ -258,6 +297,8 @@ export async function launchObsidianForUiE2e(opts?: {
 	const vaultId = opts?.vaultId ?? E2E_VAULT_ID;
 	rmSync(userDataDir, { recursive: true, force: true });
 	writeE2eObsidianJson(userDataDir, vaultPath, vaultId);
+	const asar = seedUpdatedObsidianAsar(userDataDir);
+	if (asar) console.log(`  seeded Obsidian app package ${asar}`);
 
 	const port = opts?.port ?? (await freePort());
 	const child = spawn(
@@ -313,6 +354,31 @@ export async function launchObsidianForUiE2e(opts?: {
 			throw new Error('mdfriday-garden did not load from local vault plugins/');
 		}
 		console.log(`  local plugin loaded dir=${enabled.dir}`);
+		await recoverStudioView(page);
+		try {
+			await page.getByRole('button', { name: /^(Apps|应用)$/ }).first().waitFor({ timeout: 30_000 });
+		} catch (err) {
+			const debug = await page.evaluate((pluginId) => {
+				const w = window as unknown as {
+					app?: {
+						plugins?: { plugins?: Record<string, unknown>; enabledPlugins?: Set<string> };
+						commands?: { commands?: Record<string, unknown> };
+						workspace?: { getLeavesOfType?: (t: string) => Array<{ view?: { containerEl?: HTMLElement } }> };
+					};
+				};
+				const leaves = w.app?.workspace?.getLeavesOfType?.('mdfriday-studio') || [];
+				return {
+					title: document.title,
+					loaded: !!w.app?.plugins?.plugins?.[pluginId],
+					commands: Object.keys(w.app?.commands?.commands || {}).filter((id) => id.includes('mdfriday') || id.includes('studio')),
+					ribbon: Array.from(document.querySelectorAll('.side-dock-ribbon-action')).map((el) => el.getAttribute('aria-label')),
+					studio: leaves.map((leaf) => (leaf.view?.containerEl?.innerText || '').slice(0, 240)),
+					buttons: Array.from(document.querySelectorAll('button')).map((b) => (b.textContent || '').trim()).filter(Boolean).slice(0, 20),
+				};
+			}, PLUGIN_ID);
+			console.error('  studio recover debug', debug);
+			throw err;
+		}
 
 		return {
 			browser,
@@ -334,87 +400,260 @@ export async function launchObsidianForUiE2e(opts?: {
 }
 
 
-function isPublishedUiState(badge: string, stateTitle: string): boolean {
-	const b = (badge || '').trim();
-	const t = (stateTitle || '').trim();
-	return (
-		b === 'Published' ||
-		b === '已发布' ||
-		t === 'Published' ||
-		t === '发布成功'
+const STUDIO_APPS = /^(Apps|应用)$/;
+const STUDIO_MANAGE = /^(Manage|管理)$/;
+const STUDIO_PUBLISH = /^(Publish|发布)$/;
+const STUDIO_NEW_APP = /^(\+ New App|\+ 新建应用)$/;
+const STUDIO_CREATE = /^(Create|创建)$/;
+const STUDIO_OPEN_GARDEN = /^(Open Garden|打开 Garden)$/;
+
+function studioNav(page: Page) {
+	return page.getByRole('button', { name: STUDIO_APPS }).first();
+}
+
+function studioManageButton(page: Page) {
+	return page.locator('button[aria-label="Manage"], button[aria-label="管理"]').first();
+}
+
+/** Publish is a split button whose textContent can include a leading space from the icon. */
+function studioPublishButton(page: Page) {
+	return page.getByRole('button', { name: STUDIO_PUBLISH }).first();
+}
+
+/** Apps home and the project page are both valid Studio shells. Agent pages hide the Apps nav. */
+async function studioShellVisible(page: Page): Promise<boolean> {
+	if (await studioNav(page).isVisible().catch(() => false)) return true;
+	if (await studioManageButton(page).isVisible().catch(() => false)) return true;
+	if (await studioPublishButton(page).isVisible().catch(() => false)) return true;
+	return false;
+}
+
+async function leaveStudioAgentPage(page: Page): Promise<void> {
+	if (await studioNav(page).isVisible().catch(() => false)) return;
+	const home = page.locator('a[aria-label="{MDFriday} home"], a[aria-label*="home"]').first();
+	if (await home.isVisible().catch(() => false)) {
+		await home.click({ force: true });
+	}
+	await studioNav(page).waitFor({ timeout: 20_000 });
+}
+
+async function waitForStudioAppsReady(page: Page): Promise<void> {
+	await page.locator('.apps').first().waitFor({ timeout: 30_000 });
+	await page.getByRole('button', { name: STUDIO_NEW_APP }).waitFor({ timeout: 20_000 });
+	await page.waitForFunction(
+		() => {
+			const text = document.body?.innerText || '';
+			if (/Loading apps|正在加载应用/.test(text)) return false;
+			return document.querySelectorAll('.mdf-app-card').length > 0 || /No Projects Yet|还没有项目/.test(text);
+		},
+		undefined,
+		{ timeout: 30_000 },
 	);
 }
 
+async function clickByName(page: Page, name: RegExp, timeout = 20_000): Promise<void> {
+	const loc = page.getByRole('button', { name }).first();
+	await loc.waitFor({ timeout });
+	await loc.click({ force: true });
+}
+
+async function clickDnsConflictIfPresent(page: Page): Promise<void> {
+	const overwrite = page.getByRole('button', { name: /^(Overwrite|覆盖)$/ }).first();
+	if (await overwrite.isVisible().catch(() => false)) {
+		await overwrite.click({ force: true });
+	}
+}
+
+/** Reopen Studio when the restored leaf is stale (`Plugin no longer active`). */
+export async function recoverStudioView(page: Page): Promise<void> {
+	await page.evaluate(async (pluginId) => {
+		const w = window as unknown as {
+			app: {
+				workspace: {
+					getLeavesOfType: (type: string) => Array<{
+						detach: () => void;
+						view?: { containerEl?: HTMLElement; contentEl?: HTMLElement };
+					}>;
+				};
+				commands: { executeCommandById: (id: string) => Promise<boolean> | boolean };
+			};
+		};
+		const leaves = w.app.workspace.getLeavesOfType('mdfriday-studio');
+		for (const leaf of leaves) {
+			const text = `${leaf.view?.contentEl?.innerText || ''} ${leaf.view?.containerEl?.innerText || ''}`;
+			if (/Plugin no longer active/i.test(text) || !leaf.view) leaf.detach();
+		}
+		await w.app.commands.executeCommandById(`${pluginId}:open-mdfriday-studio`);
+	}, PLUGIN_ID);
+}
+
+/** Open MDFriday Studio from the ribbon, tab, or plugin command. */
+export async function openStudio(page: Page): Promise<void> {
+	await leaveCommunityPluginUi(page);
+	await dismissHarmlessModals(page);
+	if (await studioShellVisible(page)) return;
+
+	const ribbon = page.locator('.side-dock-ribbon-action[aria-label="MDFriday Studio"], .side-dock-ribbon-action:has(svg.mdfriday-studio)').first();
+	if (await ribbon.isVisible().catch(() => false)) {
+		await ribbon.click({ force: true });
+	} else {
+		const tab = page.locator('.workspace-tab-header').filter({ hasText: 'MDFriday Studio' }).first();
+		if (await tab.isVisible().catch(() => false)) {
+			await tab.click({ force: true });
+		}
+		if (!(await studioShellVisible(page))) {
+			await recoverStudioView(page);
+		}
+	}
+	await page.waitForFunction(
+		() => {
+			const buttons = Array.from(document.querySelectorAll('button'));
+			return buttons.some((button) => {
+				const name = `${button.getAttribute('aria-label') || ''} ${(button.textContent || '').trim()}`;
+				return /^(Apps|应用)$/.test((button.textContent || '').trim()) || /^(Manage|管理)$/.test(button.getAttribute('aria-label') || '') || /^(Publish|发布)$/.test(name.trim());
+			});
+		},
+		undefined,
+		{ timeout: 30_000 },
+	);
+}
+
+/** Studio topbar → Apps. */
+export async function openStudioApps(page: Page): Promise<void> {
+	await openStudio(page);
+	await leaveStudioAgentPage(page);
+	await clickByName(page, STUDIO_APPS);
+	await page.locator('.apps, .mdf-app-card').first().waitFor({ timeout: 30_000 });
+}
+
 /**
- * Product path: select Garden → open panel (Open in) → click Publish.
- * Never opens Community plugins / Download.
+ * Open the Garden app from Studio Apps.
+ * Creates it from the Garden folder when the Apps list is empty.
  */
-export async function publishGardenFolderViaUi(page: Page): Promise<string> {
+export async function openGardenApp(page: Page): Promise<void> {
 	await leaveCommunityPluginUi(page);
 	await dismissHarmlessModals(page);
 
 	const garden = page.locator('.nav-folder-title[data-path="Garden"]');
 	await garden.waitFor({ timeout: 30_000 });
 	await garden.click({ force: true });
-	await sleep(400);
 
-	await page.evaluate(async (pluginId) => {
-		const w = window as unknown as {
-			app: {
-				plugins: {
-					plugins: Record<
-						string,
-						{
-							openStudioAppFromFolder: (f: unknown) => Promise<void>;
-						}
-					>;
-				};
-				vault: { getAbstractFileByPath: (p: string) => unknown };
-			};
-		};
-		const plugin = w.app.plugins.plugins[pluginId];
-		const folder = w.app.vault.getAbstractFileByPath('Garden');
-		if (!plugin || !folder) throw new Error('plugin or Garden folder missing');
-		await plugin.openStudioAppFromFolder(folder);
-	}, PLUGIN_ID);
-	await sleep(1000);
-
-	await leaveCommunityPluginUi(page);
-
-	{
-		await page.evaluate(async (pluginId) => {
-			const w = window as unknown as {
-				app: {
-					plugins: { plugins: Record<string, { publishToWeb: (f: unknown) => Promise<void> }> };
-					vault: { getAbstractFileByPath: (p: string) => unknown };
-				};
-			};
-			const plugin = w.app.plugins.plugins[pluginId];
-			const folder = w.app.vault.getAbstractFileByPath('Garden');
-			await plugin.publishToWeb(folder);
-		}, PLUGIN_ID);
+	await openStudio(page);
+	const manage = studioManageButton(page);
+	const openGarden = page.getByRole('link', { name: STUDIO_OPEN_GARDEN }).first();
+	if (await manage.isVisible().catch(() => false)) {
+		const switcher = page.locator('button[aria-label="Garden, Switch project"], button[aria-label="Garden, 切换项目"]').first();
+		if (await switcher.isVisible().catch(() => false)) {
+			await studioPublishButton(page).waitFor({ timeout: 20_000 });
+			return;
+		}
 	}
 
-	const deadline = Date.now() + 180_000;
+	await openStudioApps(page);
+	await waitForStudioAppsReady(page);
+	if (await openGarden.isVisible().catch(() => false)) {
+		await openGarden.click({ force: true });
+	} else {
+		await clickByName(page, STUDIO_NEW_APP);
+		const dialog = page.locator('.mdf-image-search');
+		await dialog.waitFor({ timeout: 15_000 });
+		const search = dialog.locator('input').first();
+		await search.fill('Garden');
+		const row = dialog.locator('.mdf-image-search__row').filter({ hasText: /^\s*\/Garden\s*$/ }).first();
+		await row.waitFor({ timeout: 10_000 });
+		await row.click({ force: true });
+		const create = dialog.getByRole('button', { name: STUDIO_CREATE });
+		await create.waitFor({ timeout: 10_000 });
+		await create.click({ force: true });
+		await dialog.waitFor({ state: 'hidden', timeout: 20_000 });
+	}
+
+	await manage.waitFor({ timeout: 45_000 });
+	await studioPublishButton(page).waitFor({ timeout: 20_000 });
+}
+
+async function clickStudioPublish(page: Page): Promise<void> {
+	const publish = studioPublishButton(page);
+	await publish.waitFor({ timeout: 20_000 });
+	// Opening a project starts a local preview; Publish stays disabled until that finishes.
+	// A force-click on the disabled button is ignored, and the live card then keeps the previous URL.
+	const deadline = Date.now() + 90_000;
+	while (Date.now() < deadline) {
+		if (await publish.isEnabled().catch(() => false)) break;
+		await sleep(400);
+	}
+	if (!(await publish.isEnabled().catch(() => false))) {
+		throw new Error('Studio Publish stayed disabled while preview was still running');
+	}
+	await publish.click();
+	const started = Date.now() + 20_000;
+	while (Date.now() < started) {
+		if ((await page.locator('.mdf-live-site__track').count()) > 0) return;
+		if (!(await publish.isEnabled().catch(() => true))) return;
+		await sleep(200);
+	}
+}
+
+async function waitForLiveSiteUrl(
+	page: Page,
+	opts: { expectHostname?: string; timeoutMs?: number } = {},
+): Promise<{ publicUrl: string; sharedKey: string | null }> {
+	const expectHost = (opts.expectHostname || '').toLowerCase();
+	const deadline = Date.now() + (opts.timeoutMs ?? 180_000);
 	let publicUrl = '';
+	let sharedKey: string | null = null;
 	while (Date.now() < deadline) {
 		await leaveCommunityPluginUi(page);
-		const state = await page.evaluate(() => {
-			const urlText =
-				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
-				'';
+		await clickDnsConflictIfPresent(page);
+		const state = await page.evaluate((host) => {
+			const resultUrl =
+				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href || '';
 			const body = document.body?.innerText || '';
+			const shareMatch = /share\.fsky\.top\/s\//i.test(resultUrl) ? resultUrl : '';
+			let customMatch = '';
+			if (host && resultUrl.toLowerCase().includes(host.toLowerCase())) {
+				customMatch = resultUrl;
+			}
+			const noticeNodes = Array.from(document.querySelectorAll('.notice'));
+			let noticeKey: string | null = null;
+			for (const n of noticeNodes) {
+				const t = (n.textContent || '').replace(/\s+/g, ' ');
+				const km = t.match(/Access key:\s*([0-9A-Za-z-]{10,})/i);
+				if (km?.[1]) {
+					noticeKey = km[1];
+					break;
+				}
+			}
+			if (!noticeKey) {
+				const km2 = body.match(/Access key:\s*([0-9A-Za-z-]{10,})/i);
+				if (km2?.[1]) noticeKey = km2[1];
+			}
 			return {
-				urlText,
-				match: '',
+				resultUrl,
+				shareMatch,
+				customMatch,
 				building: !!document.querySelector('.mdf-live-site__track'),
-				badge: document.querySelector('.result-badge')?.textContent?.trim() || '',
-				stateTitle: document.querySelector('.state-title')?.textContent?.trim() || '',
+				noticeKey,
 			};
-		});
-		// URL may appear slightly before badge i18n settles
-		if (!state.building && (state.urlText || state.match) && /share\.fsky\.top\/s\//.test(state.urlText || state.match)) {
-			publicUrl = (state.urlText || state.match).replace(/\/?$/, '/');
+		}, expectHost);
+		if (state.noticeKey) {
+			const norm = normalizeNoticeKey(state.noticeKey);
+			sharedKey = norm.length === 17 ? norm : state.noticeKey;
+		}
+
+		const candidate = expectHost ? state.customMatch : state.resultUrl || state.shareMatch;
+		const hostOk = expectHost
+			? candidate.toLowerCase().includes(expectHost)
+			: /share\.fsky\.top\/s\//.test(candidate);
+		if (!state.building && candidate && hostOk) {
+			publicUrl = candidate.replace(/\/?$/, '/');
+			if (!/^https?:\/\//i.test(publicUrl)) {
+				publicUrl = `https://${publicUrl.replace(/^\/+/, '')}`;
+			}
+			if (!sharedKey) {
+				await sleep(800);
+				sharedKey = await readSharedKeyFromNotice(page);
+			}
 			break;
 		}
 		await sleep(1500);
@@ -422,21 +661,30 @@ export async function publishGardenFolderViaUi(page: Page): Promise<string> {
 	if (!publicUrl) {
 		const debug = await page.evaluate(() => {
 			const body = (document.body?.innerText || '').slice(0, 1200);
-			const err = document.querySelector('.quota-error, .helper.warn')?.textContent?.trim() || '';
-			const badge = document.querySelector('.result-badge')?.textContent?.trim() || '';
-			const title = document.querySelector('.state-title')?.textContent?.trim() || '';
-			const building = !!document.querySelector('.spinner');
+			const err = document.querySelector('.mdf-live-site, .quota-error')?.textContent?.trim() || '';
+			const building = !!document.querySelector('.mdf-live-site__track');
 			const urlText =
-				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
-				'';
-			return { err, badge, title, building, body, urlText };
+				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href || '';
+			return { err, building, body, urlText };
 		});
 		throw new Error(
-			`Timed out waiting for Published URL in Obsidian UI` +
-				` (badge=${debug.badge} title=${debug.title} building=${debug.building} url=${debug.urlText} err=${debug.err}) body=${debug.body.replace(/\s+/g, ' ').slice(0, 400)}`,
+			`Timed out waiting for Studio live URL` +
+				(expectHost ? ` (expect host=${expectHost})` : '') +
+				` (building=${debug.building} url=${debug.urlText} err=${debug.err}) body=${debug.body.replace(/\s+/g, ' ').slice(0, 400)}`,
 		);
 	}
-	return publicUrl;
+	return { publicUrl, sharedKey };
+}
+
+/**
+ * Product path: Apps → open Garden → click Publish → LiveSiteCard URL.
+ * Never opens Community plugins / Download.
+ */
+export async function publishGardenFolderViaUi(page: Page): Promise<string> {
+	await openGardenApp(page);
+	await clickStudioPublish(page);
+	const published = await waitForLiveSiteUrl(page);
+	return published.publicUrl;
 }
 
 export function readSmokePluginData(): {
@@ -476,6 +724,7 @@ export function seedPersonalPluginData(opts: {
 		mdfKeyPlan: 'personal',
 		mdfKeyEnv: 'staging',
 		mdfAccountEmail: opts.email ?? null,
+		mdfAccountSignedOut: false,
 		mdfQuotaFeatures: ['commerce', 'custom_domain', 'ai', 'rollback', 'permanent_retention', 'unlimited_projects'],
 		mdfQuotaMaxCustomDomains: 1,
 		cloudflareEnv: 'staging',
@@ -585,6 +834,7 @@ export function resetSmokePluginDataForGuestPublish(opts?: {
 		mdfKeyPlan: null,
 		mdfKeyEnv: 'staging',
 		mdfAccountEmail: null,
+		mdfAccountSignedOut: false,
 		mdfContentExpiresAt: null,
 		mdfProjectCount: 0,
 		mdfStorageBytes: 0,
@@ -617,26 +867,50 @@ export interface SalesPanelLinkResult {
 	sellingOn?: boolean;
 }
 
-/** Open a Manage page of the Studio agent page for the project that is open. */
-async function openStudioManagePage(page: Page, pageName: 'access' | 'store'): Promise<void> {
-	const target = pageName === 'access' ? '.mdf-manage-access' : '.mdf-manage-store';
+/** Open a Manage page of the Studio agent page for the Garden app. */
+export async function openStudioManagePage(
+	page: Page,
+	pageName: 'access' | 'store' | 'branding',
+): Promise<void> {
+	await openGardenApp(page);
+	const target =
+		pageName === 'access'
+			? '.mdf-manage-access'
+			: pageName === 'store'
+				? '.mdf-manage-store'
+				: '.branding-domains';
 	if (await page.locator(target).count()) return;
-	const manage = page.locator('button[aria-label="Manage"], button[aria-label="管理"]').first();
+	const manage = studioManageButton(page);
 	await manage.waitFor({ timeout: 30_000 });
 	if (!(await page.locator('.mdf-manage-hub').count())) {
-		const other = pageName === 'access' ? '.mdf-manage-store' : '.mdf-manage-access';
-		if (await page.locator('.mdf-manage-panel, ' + other).count()) {
+		const hubCrumb = page.locator('.mdf-manage-panel__crumb-link').filter({ hasText: STUDIO_MANAGE }).first();
+		if (await hubCrumb.isVisible().catch(() => false)) {
+			await hubCrumb.click({ force: true });
+		} else {
 			await manage.click({ force: true });
 			await sleep(300);
+			if (!(await page.locator('.mdf-manage-hub').count())) {
+				await manage.click({ force: true });
+			}
 		}
-		await manage.click({ force: true });
 	}
 	await page.waitForSelector('.mdf-manage-hub', { timeout: 15_000 });
-	const title = pageName === 'access' ? /^(Access|访问)$/ : /^(Store|商店)$/;
-	await page.locator('.mdf-manage-hub__grid').getByText(title).first().click({ force: true });
-	await page.waitForSelector(pageName === 'access' ? '.mdf-manage-access' : '.mdf-manage-store', {
-		timeout: 20_000,
+	const title =
+		pageName === 'access'
+			? /^(Access|访问)$/
+			: pageName === 'store'
+				? /^(Store|商店)$/
+				: /^(Branding|品牌)$/;
+	const card = page
+		.locator('.mdf-manage-hub__grid button.mdf-settings-nav-card')
+		.filter({ has: page.locator('.mdf-settings-nav-card__title', { hasText: title }) })
+		.first();
+	await card.waitFor({ timeout: 10_000 });
+	await card.evaluate((el) => {
+		el.scrollIntoView({ block: 'center', inline: 'nearest' });
+		(el as HTMLButtonElement).click();
 	});
+	await page.waitForSelector(target, { timeout: 20_000 });
 }
 
 /** Studio ▸ Manage ▸ Store is present for the open project. */
@@ -810,37 +1084,9 @@ export async function closeObsidianSession(session: ObsidianSession | undefined)
 	await sleep(400);
 }
 
-/** Open the Garden folder on the Studio agent page (same path as Open in MDFriday Digital Garden). */
+/** Open the Garden app on Studio (Apps list → Open Garden). */
 export async function openGardenPublishPanel(page: Page): Promise<void> {
-	await leaveCommunityPluginUi(page);
-	await dismissHarmlessModals(page);
-
-	const garden = page.locator('.nav-folder-title[data-path="Garden"]');
-	await garden.waitFor({ timeout: 30_000 });
-	await garden.click({ force: true });
-	await sleep(400);
-
-	await page.evaluate(async (pluginId) => {
-		const w = window as unknown as {
-			app: {
-				plugins: {
-					plugins: Record<
-						string,
-						{
-							openStudioAppFromFolder: (f: unknown) => Promise<void>;
-						}
-					>;
-				};
-				vault: { getAbstractFileByPath: (p: string) => unknown };
-			};
-		};
-		const plugin = w.app.plugins.plugins[pluginId];
-		const folder = w.app.vault.getAbstractFileByPath('Garden');
-		if (!plugin || !folder) throw new Error('plugin or Garden folder missing');
-		await plugin.openStudioAppFromFolder(folder);
-	}, PLUGIN_ID);
-	await sleep(1000);
-	await leaveCommunityPluginUi(page);
+	await openGardenApp(page);
 }
 
 export interface AccessKeysLinkResult {
@@ -881,7 +1127,6 @@ export async function readSharedKeyFromNotice(page: Page): Promise<string | null
 			const m = text.match(/Access key:\s*([0-9A-Za-z-]{10,})/i);
 			if (m?.[1]) return m[1];
 		}
-		// Fallback: body text (notice may have dismissed visually but still briefly present)
 		const body = document.body?.innerText || '';
 		const m2 = body.match(/Access key:\s*([0-9A-Za-z-]{10,})/i);
 		return m2?.[1] || null;
@@ -892,7 +1137,7 @@ export async function readSharedKeyFromNotice(page: Page): Promise<string | null
 }
 
 /**
- * Product path: select Garden → open panel → Publish.
+ * Product path: Apps → Garden → Publish.
  * Also captures shared access key from the success Notice when present.
  *
  * @param opts.expectHostname — after custom-domain bind, wait for this host
@@ -902,130 +1147,7 @@ export async function publishGardenFolderViaUiWithAccess(
 	page: Page,
 	opts: { expectHostname?: string; timeoutMs?: number } = {},
 ): Promise<PublishUiResult> {
-	await leaveCommunityPluginUi(page);
-	await dismissHarmlessModals(page);
-
-	const garden = page.locator('.nav-folder-title[data-path="Garden"]');
-	await garden.waitFor({ timeout: 30_000 });
-	await garden.click({ force: true });
-	await sleep(400);
-
-	await page.evaluate(async (pluginId) => {
-		const w = window as unknown as {
-			app: {
-				plugins: {
-					plugins: Record<
-						string,
-						{
-							openStudioAppFromFolder: (f: unknown) => Promise<void>;
-						}
-					>;
-				};
-				vault: { getAbstractFileByPath: (p: string) => unknown };
-			};
-		};
-		const plugin = w.app.plugins.plugins[pluginId];
-		const folder = w.app.vault.getAbstractFileByPath('Garden');
-		if (!plugin || !folder) throw new Error('plugin or Garden folder missing');
-		await plugin.openStudioAppFromFolder(folder);
-	}, PLUGIN_ID);
-	await sleep(1000);
-	await leaveCommunityPluginUi(page);
-
-	{
-		await page.evaluate(async (pluginId) => {
-			const w = window as unknown as {
-				app: {
-					plugins: { plugins: Record<string, { publishToWeb: (f: unknown) => Promise<void> }> };
-					vault: { getAbstractFileByPath: (p: string) => unknown };
-				};
-			};
-			const plugin = w.app.plugins.plugins[pluginId];
-			const folder = w.app.vault.getAbstractFileByPath('Garden');
-			await plugin.publishToWeb(folder);
-		}, PLUGIN_ID);
-	}
-
-	const expectHost = (opts.expectHostname || '').toLowerCase();
-	const deadline = Date.now() + (opts.timeoutMs ?? 180_000);
-	let publicUrl = '';
-	let sharedKey: string | null = null;
-	while (Date.now() < deadline) {
-		await leaveCommunityPluginUi(page);
-		const state = await page.evaluate((host) => {
-			// Prefer the publish result URL only — DomainSection also shows the hostname.
-			const resultUrl =
-				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
-				'';
-			const body = document.body?.innerText || '';
-			const shareMatch = /share\.fsky\.top\/s\//i.test(resultUrl) ? resultUrl : '';
-			let customMatch = '';
-			if (host && resultUrl.toLowerCase().includes(host.toLowerCase())) {
-				customMatch = resultUrl;
-			}
-			const noticeNodes = Array.from(document.querySelectorAll('.notice'));
-			let noticeKey: string | null = null;
-			for (const n of noticeNodes) {
-				const t = (n.textContent || '').replace(/\s+/g, ' ');
-				const km = t.match(/Access key:\s*([0-9A-Za-z-]{10,})/i);
-				if (km?.[1]) {
-					noticeKey = km[1];
-					break;
-				}
-			}
-			if (!noticeKey) {
-				const km2 = body.match(/Access key:\s*([0-9A-Za-z-]{10,})/i);
-				if (km2?.[1]) noticeKey = km2[1];
-			}
-			return {
-				resultUrl,
-				shareMatch,
-				customMatch,
-				building: !!document.querySelector('.mdf-live-site__track'),
-				badge: document.querySelector('.result-badge')?.textContent?.trim() || '',
-				stateTitle: document.querySelector('.state-title')?.textContent?.trim() || '',
-				noticeKey,
-			};
-		}, expectHost);
-		if (state.noticeKey) {
-			const norm = normalizeNoticeKey(state.noticeKey);
-			sharedKey = norm.length === 17 ? norm : state.noticeKey;
-		}
-
-		const candidate = expectHost ? state.customMatch : state.resultUrl || state.shareMatch;
-		const hostOk = expectHost
-			? candidate.toLowerCase().includes(expectHost)
-			: /share\.fsky\.top\/s\//.test(candidate);
-		if (!state.building && candidate && hostOk) {
-			publicUrl = candidate.replace(/\/?$/, '/');
-			if (!/^https?:\/\//i.test(publicUrl)) {
-				publicUrl = `https://${publicUrl.replace(/^\/+/, '')}`;
-			}
-			if (!sharedKey) {
-				await sleep(800);
-				sharedKey = await readSharedKeyFromNotice(page);
-			}
-			break;
-		}
-		await sleep(1500);
-	}
-	if (!publicUrl) {
-		const debug = await page.evaluate(() => {
-			const body = (document.body?.innerText || '').slice(0, 1200);
-			const err = document.querySelector('.quota-error, .helper.warn')?.textContent?.trim() || '';
-			const badge = document.querySelector('.result-badge')?.textContent?.trim() || '';
-			const title = document.querySelector('.state-title')?.textContent?.trim() || '';
-			const building = !!document.querySelector('.spinner');
-			const urlText =
-				(document.querySelector('a.mdf-live-site__host') as HTMLAnchorElement | null)?.href ||
-				'';
-			return { err, badge, title, building, body, urlText };
-		});
-		throw new Error(
-			`Timed out waiting for Published URL in Obsidian UI` +
-				(expectHost ? ` (expect host=${expectHost})` : '') +
-				` (badge=${debug.badge} title=${debug.title} building=${debug.building} url=${debug.urlText} err=${debug.err}) body=${debug.body.replace(/\s+/g, ' ').slice(0, 400)}`,
-		);
-	}
-	return { publicUrl, sharedKey };
+	await openGardenApp(page);
+	await clickStudioPublish(page);
+	return waitForLiveSiteUrl(page, opts);
 }

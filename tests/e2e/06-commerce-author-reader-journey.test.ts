@@ -5,9 +5,7 @@
  *
  * Personal login → register project → catalog scopes → plugin-equivalent Sales
  * setup (contact + Creem + offer) → publish → reader buys → Key unlocks docs.
- * Optional: custom domain path; Dashboard Sales UI soft-check after API setup.
- *
- * Setup-before-publish closed loop (no Dashboard): see `08-commerce-setup-before-publish`.
+ * Optional: custom domain path after API setup.
  *
  * Opt-in (not part of default test:e2e:staging):
  *   E2E_COMMERCE=1 MDF_E2E_ENV=staging npm run test:e2e:commerce:staging
@@ -15,7 +13,7 @@
  * Domain (optional, needs Aliyun + CF SaaS):
  *   E2E_COMMERCE_DOMAIN=1 …
  *
- * Browser UI (Dashboard Sales + Creem checkout + unlock) defaults to headless.
+ * Browser UI (Creem checkout + unlock) defaults to headless.
  * Set E2E_HEADED=1 to watch Chromium.
  *
  * Never logs JWTs, Creem keys, or Access Key plaintext.
@@ -64,11 +62,6 @@ import {
 	stagingCreatorPrereqs,
 	type StagingCreator,
 } from './staging-creator.ts';
-import {
-	closeSalesDashboard,
-	openDashboardSales,
-	type SalesDashboardSession,
-} from './ui/sales-dashboard-harness.ts';
 import { playwrightLaunchOptions } from './ui/playwright-launch.ts';
 import { parseAccessShell } from './access-unlock.ts';
 
@@ -90,7 +83,7 @@ const skipReason =
 				: '';
 
 const wantDomain = process.env.E2E_COMMERCE_DOMAIN === '1';
-/** Default headless; E2E_HEADED=1 shows Dashboard / Creem / unlock browsers. */
+/** Default headless; E2E_HEADED=1 shows Creem / unlock browsers. */
 const headed = process.env.E2E_HEADED === '1';
 
 describe(
@@ -123,10 +116,8 @@ describe(
 		let publicBaseUrl = '';
 		let connection: ConnectionBody | undefined;
 		let offer: OfferBody | undefined;
-		let sales: SalesDashboardSession | undefined;
 		let browser: Browser | undefined;
 		let issuedKey = '';
-		let salesViaUi = false;
 		let domainCfg: DomainE2eConfig | undefined;
 		let bound: BoundDomain | undefined;
 
@@ -157,11 +148,10 @@ describe(
 			browser = await chromium.launch(
 				playwrightLaunchOptions({ headless: !headed, slowMo: headed ? 80 : undefined }),
 			);
-			if (headed) console.log('  E2E_HEADED=1 — Chromium visible for Sales / checkout / unlock');
+			if (headed) console.log('  E2E_HEADED=1 — Chromium visible for checkout / unlock');
 		});
 
 		after(async () => {
-			await closeSalesDashboard(sales);
 			if (browser) await browser.close().catch(() => undefined);
 
 			const keep = process.env.E2E_KEEP_DATA === '1';
@@ -175,8 +165,7 @@ describe(
 					hostname: bound?.hostname,
 					offerId: offer?.id,
 					readerEmail,
-					salesViaUi,
-					note: 'E2E_KEEP_DATA=1 — Key not written; re-purchase or Dashboard orders',
+					note: 'E2E_KEEP_DATA=1 — Key not written; re-purchase or inspect orders',
 				};
 				const out = path.join(process.cwd(), '.e2e-commerce-last.json');
 				writeFileSync(out, JSON.stringify(fixture, null, 2));
@@ -274,26 +263,6 @@ ${membersCanary}
 			connection = setup.connection;
 			offer = setup.offer;
 			assert.equal(offer.sellable, true, 'product becomes sellable after local Creem sync');
-
-			// Soft: Dashboard UI can edit the same resources (optional; API already authoritative).
-			try {
-				sales = await openDashboardSales({
-					siteBaseUrl: creator.siteBaseUrl,
-					userJwt: creator.token,
-					userId: creator.userId,
-					email: creator.email,
-					projectId,
-					tab: 'overview',
-					headless: !headed,
-				});
-				salesViaUi = true;
-				console.log('  Dashboard Sales opened (setup already done via API)');
-			} catch (uiErr) {
-				console.warn(
-					'  Dashboard Sales open skipped:',
-					uiErr instanceof Error ? uiErr.message.slice(0, 160) : uiErr,
-				);
-			}
 
 			const oneTime = offer.prices.find((p) => p.billing === 'one_time');
 			assert.ok(oneTime, 'one-time price');

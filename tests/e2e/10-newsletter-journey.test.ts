@@ -401,7 +401,7 @@ Read the full guide on [MDFriday Docs](https://mdfriday.com/docs/newsletter?run=
 			path.join(projectPath, 'content', '_index.md'),
 			buildNewsletterMarkdownWithFrontmatter(rawNote, {
 				title: parsed.title,
-				subtitle: parsed.previewText,
+				subtitle: parsed.description,
 			}),
 			'utf8',
 		);
@@ -430,7 +430,7 @@ Read the full guide on [MDFriday Docs](https://mdfriday.com/docs/newsletter?run=
 			webVisibility: 'public',
 			siteName: 'Garden E2E Weekly',
 			subject: parsed.subject,
-			previewText: parsed.previewText,
+			previewText: parsed.description,
 			senderId,
 			fetchRemoteCss: async (url) => {
 				const r = await fetch(url);

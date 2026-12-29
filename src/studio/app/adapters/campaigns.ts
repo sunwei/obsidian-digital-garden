@@ -17,7 +17,14 @@ import {
 	type CampaignSenderOption,
 	type CampaignStatus
 } from '@mdfriday/ui/campaigns-shared';
-import type { ThemeCatalogEntry, WorkspaceCampaignAudience, WorkspaceCampaignDetail } from '@mdfriday/core';
+import {
+	formatNewsletterDate,
+	normalizeNewsletterUrl,
+	type NewsletterMetadata,
+	type ThemeCatalogEntry,
+	type WorkspaceCampaignAudience,
+	type WorkspaceCampaignDetail
+} from '@mdfriday/core';
 import type { AddDomainChoice } from '@mdfriday/ui/add-domain-flow';
 import {
 	registerStudioDomain,
@@ -33,14 +40,28 @@ import {
 	buildNewsletterIssue,
 	ensureRemoteNewsletterProject,
 	getNewsletterService,
-	publishNewsletterAssets
+	publishNewsletterAssets,
+	readNewsletterNote,
+	renderLocalNewsletterPreview,
+	withNewsletterBuildLock
 } from '../../../newsletter/newsletter-service';
-import { slugifyNewsletterIssue } from '../../../newsletter/newsletter-core';
+import {
+	NEWSLETTER_DRAFT_FIELDS,
+	slugifyNewsletterIssue,
+	type NewsletterDraftDefaults
+} from '../../../newsletter/newsletter-core';
+import { NOTE_MEDIA_EXT } from '../../../media/note-media';
+import { normalizeStoreProfile } from '../../../commerce/commerce-core';
+import { vaultImageSrc } from '../../../branding/pick-vault-image';
+import { loadStudioProjectContext } from './project-run';
+import { loadStudioProjectStates, readCachedStudioProjectStates } from './project-state';
 import { asNumber, asString, formatDay } from './studio-api';
 import { authToken, manageOperations, workspacePath } from './manage-data';
 
 const jobs = new Map<string, JobRecord>();
-const previewUrls = new Map<string, string>();
+const previewCache = new Map<string, CampaignPreview>();
+const PREVIEW_CACHE_LIMIT = 8;
+const PREVIEW_TEXT_LIMIT = 200;
 const campaignProject = new Map<string, string>();
 let lastEmailDomainId = '';
 
@@ -205,6 +226,34 @@ export async function loadCachedCampaignOverview(plugin: FridayPlugin): Promise<
 	return list ? toCampaignOverview(plugin, list.campaigns) : null;
 }
 
+/** Public address of each audience's site. Unpublished sites have none. */
+async function loadAudienceSiteUrls(
+	plugin: FridayPlugin,
+	audiences: WorkspaceCampaignAudience[],
+	cachedOnly: boolean
+): Promise<Map<string, string>> {
+	const urls = new Map<string, string>();
+	if (audiences.length === 0) return urls;
+	try {
+		const states = cachedOnly
+			? await readCachedStudioProjectStates(plugin)
+			: await loadStudioProjectStates(plugin);
+		await Promise.all(
+			audiences.map(async ({ projectName }) => {
+				if (!projectName) return;
+				// The context loader selects the project synchronously; keep the user's selection.
+				const previous = plugin.currentProjectName;
+				const pending = loadStudioProjectContext(plugin, projectName, { cachedOnly, states });
+				plugin.currentProjectName = previous;
+				urls.set(projectName, normalizeNewsletterUrl((await pending).liveUrl));
+			})
+		);
+	} catch (error) {
+		console.log('[studio]', 'campaign-site-urls-failed', error);
+	}
+	return urls;
+}
+
 export async function loadCampaignComposerOptions(
 	plugin?: FridayPlugin,
 	options: { cachedOnly?: boolean } = {}
@@ -222,15 +271,21 @@ export async function loadCampaignComposerOptions(
 	]);
 	if (cachedOnly && audiences === null) return null;
 	const forms: CampaignComposerOptions['forms'] = [];
+	const siteUrls = await loadAudienceSiteUrls(plugin, audiences ?? [], cachedOnly);
 	for (const project of audiences ?? []) {
 		const count = project.subscriberCount;
+		const site = {
+			siteName: project.projectTitle || project.projectName,
+			siteUrl: siteUrls.get(project.projectName) ?? ''
+		};
 		const rows = project.forms;
 		if (rows.length === 0) {
 			forms.push({
 				id: project.projectId,
 				title: project.projectTitle || project.projectName,
 				subscriberCount: count,
-				siteLabel: project.projectTitle || project.projectName
+				siteLabel: project.projectTitle || project.projectName,
+				...site
 			});
 			continue;
 		}
@@ -239,7 +294,8 @@ export async function loadCampaignComposerOptions(
 				id: `${project.projectId}:${asString(row.id)}`,
 				title: asString(row.title) || project.projectTitle || project.projectName,
 				subscriberCount: count,
-				siteLabel: project.projectTitle || project.projectName
+				siteLabel: project.projectTitle || project.projectName,
+				...site
 			});
 		}
 	}
@@ -300,37 +356,120 @@ function campaignIdentity(
 	};
 }
 
+export function campaignSiteDefaults(
+	formId: string,
+	options: CampaignComposerOptions
+): NewsletterDraftDefaults {
+	const form = options.forms.find((row) => row.id === formId);
+	return { siteName: form?.siteName ?? '', siteUrl: form?.siteUrl ?? '' };
+}
+
+export function campaignAuthorDefaults(plugin: FridayPlugin): NewsletterDraftDefaults {
+	const profile = normalizeStoreProfile(plugin.settings.storeProfile);
+	return {
+		authorName: profile.displayName,
+		authorAvatar: campaignAvatarSrc(plugin, profile.avatar) ? profile.avatar : '',
+		address: plugin.settings.newsletterPostalAddress ?? '',
+		date: formatNewsletterDate(new Date())
+	};
+}
+
+export async function campaignNoteDefaults(
+	plugin: FridayPlugin,
+	fileId: string
+): Promise<NewsletterDraftDefaults> {
+	const file = plugin.app.vault.getAbstractFileByPath(fileId);
+	if (!(file instanceof TFile)) return {};
+	const note = await readNewsletterNote(plugin, file);
+	return { subject: note.subject, description: note.description, date: note.date };
+}
+
+export function campaignAvatarSrc(plugin: FridayPlugin, avatar: string): string {
+	const raw = avatar.trim();
+	if (!raw) return '';
+	if (/^https?:\/\//i.test(raw)) return normalizeNewsletterUrl(raw);
+	return vaultImageSrc(plugin.app, raw.replace(/^\/+/, ''));
+}
+
+/** One mapping from draft to build input, shared by preview and send. */
+function campaignBuildInput(
+	draft: CampaignDraft,
+	note: TFile,
+	identity: ReturnType<typeof campaignIdentity>
+) {
+	const subject = draft.subject.trim() || draft.name.trim() || note.basename;
+	const metadata: Partial<NewsletterMetadata> = {};
+	for (const key of NEWSLETTER_DRAFT_FIELDS) metadata[key] = (draft[key] ?? '').trim();
+	metadata.subject = subject;
+	return {
+		newsletterHost: identity.domain,
+		issueSlug: slugifyNewsletterIssue(subject),
+		webVisibility: 'email_only' as const,
+		siteName: metadata.siteName || identity.fromName,
+		subject,
+		previewText: (metadata.description ?? '').slice(0, PREVIEW_TEXT_LIMIT).trim(),
+		themeSlug: draft.themeId,
+		metadata,
+		fromLocalPart: identity.localPart
+	};
+}
+
+function vaultMediaStamp(plugin: FridayPlugin): string {
+	let latest = 0;
+	let count = 0;
+	for (const file of plugin.app.vault.getFiles()) {
+		if (!NOTE_MEDIA_EXT.has(file.extension.toLowerCase())) continue;
+		count += 1;
+		if (file.stat.mtime > latest) latest = file.stat.mtime;
+	}
+	return `${count}:${latest}`;
+}
+
+export type CampaignPreview = { url: string; warning: string };
+
 export async function runFakeEmailPreviewBuild(
 	plugin: FridayPlugin,
 	draft: CampaignDraft,
 	options: CampaignComposerOptions,
-	onProgress?: (pct: number, message: string) => void
-): Promise<{ url: string }> {
+	onProgress?: (pct: number, message: string) => void,
+	isStale: () => boolean = () => false
+): Promise<CampaignPreview> {
 	if (!draft.fileId || !draft.themeId) throw new Error(studioT(plugin, 'campaigns_preview_need_note'));
-	const key = `${draft.fileId}:${draft.themeId}:${draft.subject}:${draft.senderDomainId}:${draft.senderLocalPart}`;
-	const existing = previewUrls.get(key);
-	if (existing) {
-		onProgress?.(100, studioT(plugin, 'campaigns_preview_cached'));
-		return { url: existing };
-	}
-	onProgress?.(20, studioT(plugin, 'campaigns_preview_resolving'));
 	const note = noteFromDraft(plugin, draft);
 	if (!note) throw new Error(studioT(plugin, 'campaigns_preview_need_note'));
 	const identity = campaignIdentity(plugin, draft, options, { allowFallbackHost: true });
-	const host = identity.domain;
-	onProgress?.(55, studioT(plugin, 'campaigns_preview_rendering'));
-	const built = await buildNewsletterIssue(plugin, note, {
-		newsletterHost: host,
-		issueSlug: slugifyNewsletterIssue(draft.subject || note.basename),
-		webVisibility: 'email_only',
-		siteName: identity.fromName,
-		subject: draft.subject.trim() || note.basename,
-		fromLocalPart: identity.localPart
+	// The preview does not depend on the mailbox or the issue slug.
+	const input = { ...campaignBuildInput(draft, note, identity), issueSlug: 'preview', fromLocalPart: 'newsletter' };
+	const key = JSON.stringify([note.path, note.stat.mtime, vaultMediaStamp(plugin), input]);
+	const cached = previewCache.get(key);
+	if (cached) {
+		onProgress?.(100, studioT(plugin, 'campaigns_preview_cached'));
+		return cached;
+	}
+	onProgress?.(20, studioT(plugin, 'campaigns_preview_resolving'));
+	const result = await withNewsletterBuildLock(async () => {
+		if (isStale()) return { url: '', warning: '' };
+		onProgress?.(55, studioT(plugin, 'campaigns_preview_rendering'));
+		const built = await buildNewsletterIssue(plugin, note, input);
+		const html = await renderLocalNewsletterPreview(built);
+		return {
+			url: URL.createObjectURL(new Blob([html], { type: 'text/html' })),
+			warning: missingMediaMessage(plugin, built.missingMedia)
+		};
 	});
-	const url = URL.createObjectURL(new Blob([built.artifact.emailHtml], { type: 'text/html' }));
-	previewUrls.set(key, url);
+	if (!result.url) return result;
+	previewCache.set(key, result);
+	for (const [oldKey, old] of previewCache) {
+		if (previewCache.size <= PREVIEW_CACHE_LIMIT) break;
+		previewCache.delete(oldKey);
+		URL.revokeObjectURL(old.url);
+	}
 	onProgress?.(100, studioT(plugin, 'campaigns_preview_ready'));
-	return { url };
+	return result;
+}
+
+function missingMediaMessage(plugin: FridayPlugin, missing: string[]): string {
+	return missing.length ? studioT(plugin, 'campaigns_missing_media', { files: missing.join(', ') }) : '';
 }
 
 export async function fakeCampaignTestSend(draft: CampaignDraft, plugin?: FridayPlugin): Promise<void> {
@@ -358,34 +497,32 @@ async function prepareCampaign(
 	const identity = campaignIdentity(plugin, draft, options);
 	const note = noteFromDraft(plugin, draft);
 	if (!note) throw new Error(studioT(plugin, 'campaigns_preview_need_note'));
-	const host = identity.domain;
-	const built = await buildNewsletterIssue(plugin, note, {
-		newsletterHost: host,
-		issueSlug: slugifyNewsletterIssue(draft.subject || note.basename),
-		webVisibility: 'email_only',
-		siteName: identity.fromName,
-		subject: draft.subject.trim() || note.basename,
-		fromLocalPart: identity.localPart
-	});
-	const project = await ensureRemoteNewsletterProject(plugin, identity.fromName);
-	if (project.success === false) throw new Error(project.error);
-	const published = await publishNewsletterAssets(plugin, {
-		localProjectName: built.projectName,
-		remoteProjectId: project.projectId,
-		newsletterHost: host,
-		issueSlug: slugifyNewsletterIssue(draft.subject || note.basename),
-		webVisibility: 'email_only',
-		theme: built.theme
-	});
 	const sourceId = sourceProjectId(draft.formId);
 	if (!sourceId) throw new Error(studioT(plugin, 'campaigns_select_form'));
+	const input = campaignBuildInput(draft, note, identity);
+	const project = await ensureRemoteNewsletterProject(plugin, identity.fromName);
+	if (project.success === false) throw new Error(project.error);
+	const { built, published } = await withNewsletterBuildLock(async () => {
+		const built = await buildNewsletterIssue(plugin, note, input);
+		if (built.missingMedia.length) throw new Error(missingMediaMessage(plugin, built.missingMedia));
+		const published = await publishNewsletterAssets(plugin, {
+			localProjectName: built.projectName,
+			remoteProjectId: project.projectId,
+			newsletterHost: input.newsletterHost,
+			issueSlug: input.issueSlug,
+			webVisibility: input.webVisibility,
+			theme: built.theme
+		});
+		return { built, published };
+	});
 	const created = await svc.createCampaign(project.projectId, {
 		domainId: identity.domainId,
 		fromLocalPart: identity.localPart,
 		fromName: identity.fromName,
 		replyTo: identity.replyTo || null,
 		releaseId: published.releaseId,
-		subject: draft.subject.trim() || draft.name.trim() || note.basename,
+		subject: input.subject,
+		previewText: input.previewText,
 		emailHtml: built.artifact.emailHtml,
 		emailText: built.artifact.emailText,
 		webVisibility: 'email_only',

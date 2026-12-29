@@ -14,6 +14,7 @@ import { loadStudioProjectResourceChoices, loadStudioResources } from './resourc
 import { authToken, manageOperations, workspacePath } from './manage-data';
 import { listStudioRemoteProjects } from './studio-api';
 import { listVaultImageChoices } from '../../../branding/pick-vault-image';
+import { isCommerceEnabled } from '../../../commerce/commerce-core';
 import { resolveStudioBrandSrc } from './branding';
 
 /** Preview URL for a product cover. Local covers are vault paths, resolved like logo and favicon. */
@@ -129,6 +130,19 @@ export type CreateProductResult =
 	| { ok: true; productId: string }
 	| { ok: false; message: string };
 
+/** Creating a product turns on the project's store. */
+async function enableProjectCommerce(plugin: FridayPlugin, projectName: string): Promise<void> {
+	const mgr = plugin.projectServiceManager;
+	if (!mgr) return;
+	try {
+		const config = await mgr.getConfig(projectName);
+		if (isCommerceEnabled(config)) return;
+		await mgr.saveConfig(projectName, 'commerce', { enable: true });
+	} catch (error) {
+		console.warn('[commerce] enable after product create failed', error);
+	}
+}
+
 export async function saveProductDraft(
 	plugin: FridayPlugin,
 	draft: CreateProductDraft,
@@ -158,6 +172,7 @@ export async function saveProductDraft(
 					: created.message || studioT(plugin, 'store_create_failed_options')
 		};
 	}
+	await enableProjectCommerce(plugin, name);
 	return { ok: true, productId: created.data.id };
 }
 
@@ -292,6 +307,7 @@ export async function runPublishProduct(
 	} catch (error) {
 		return failAt('create', error instanceof Error ? error.message : studioT(plugin, 'store_create_failed_options'));
 	}
+	await enableProjectCommerce(plugin, name);
 
 	if (needsSync) {
 		await runPhase('queue', studioT(plugin, 'store_progress_queue'), 58, async () => undefined);

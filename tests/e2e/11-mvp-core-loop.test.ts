@@ -3,7 +3,7 @@
  * publish → consented form subscribe → Insights pageviews/subscriptions →
  * manual Access Key grant/revoke on a protected resource.
  *
- * Commerce purchase and campaign email stay in the opt-in 06/08/10 journeys.
+ * Commerce purchase and campaign email stay in the opt-in 06/10 journeys.
  *
  *   MDF_E2E_ENV=staging node --experimental-strip-types --test --test-timeout=480000 tests/e2e/11-mvp-core-loop.test.ts
  */

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+	applyNewsletterDefaults,
 	buildNewsletterMarkdownWithFrontmatter,
+	editedNewsletterFields,
 	computeCampaignRates,
 	parseNoteForNewsletter,
 	parseTestEmailsInput,
@@ -22,14 +24,29 @@ describe('newsletter-core', () => {
 			'fallback',
 		);
 		assert.equal(withFm.title, 'Issue 5');
-		assert.equal(withFm.subject, 'Custom Subject');
-		assert.equal(withFm.previewText, 'Quick teaser');
+		assert.equal(withFm.subject, 'Issue 5');
+		assert.equal(withFm.description, 'Quick teaser');
 		assert.equal(withFm.date, '2026-12-10');
 
 		const noFm = parseNoteForNewsletter(`# My Heading\n\nFirst real paragraph for preview text.`, 'note-file');
 		assert.equal(noFm.title, 'My Heading');
 		assert.equal(noFm.subject, 'My Heading');
-		assert.equal(noFm.previewText, 'First real paragraph for preview text.');
+		assert.equal(noFm.description, '');
+
+		const now = new Date(2026, 11, 29);
+		const bad = parseNoteForNewsletter(`---\ndate: someday\nmeta:\n  title: nested\n---\nBody`, 'note-file', now);
+		assert.equal(bad.date, '2026-12-29');
+		assert.equal(bad.title, 'note-file');
+		const viaParser = parseNoteForNewsletter(`---\nx: 1\n---\n`, 'f', now, () => ({ description: 'a\nb' }));
+		assert.equal(viaParser.description, 'a b');
+	});
+
+	it('keeps hand-edited fields when defaults change', () => {
+		const edited = new Set(editedNewsletterFields({ subject: 'a', description: '' }, { subject: 'a', description: 'mine' }));
+		assert.deepEqual(
+			applyNewsletterDefaults({ subject: 'a', description: 'mine' }, { subject: 'b', description: 'c' }, edited),
+			{ subject: 'b', description: 'mine' },
+		);
 	});
 
 	it('buildNewsletterMarkdownWithFrontmatter strips old frontmatter and emits normalized YAML', () => {

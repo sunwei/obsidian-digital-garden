@@ -34,3 +34,26 @@ export function computeCustomPublicUrl(hostname: string): string {
 	const host = hostname.replace(/^https?:\/\//, '').replace(/\/$/, '');
 	return `https://${host}/`;
 }
+
+/**
+ * Visit / Copy URL for a published site.
+ * Hugo publish results include `index.html`; Studio live cards use the site directory.
+ */
+export function canonicalPublicSiteUrl(value: string): string {
+	const raw = (value || '').trim();
+	if (!raw || raw.startsWith('/')) return '';
+	try {
+		const parsed = new URL(raw.includes('://') ? raw : `https://${raw}`);
+		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+		if (!parsed.hostname) return '';
+		let pathname = parsed.pathname || '/';
+		pathname = pathname.replace(/\/index\.html\/?$/i, '/');
+		if (!pathname.endsWith('/')) pathname += '/';
+		parsed.pathname = pathname;
+		parsed.hash = '';
+		parsed.search = '';
+		return parsed.toString();
+	} catch {
+		return '';
+	}
+}

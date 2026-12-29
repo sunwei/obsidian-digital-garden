@@ -81,6 +81,8 @@ interface FridaySettings {
 	 * Stored in plugin data.json; stamped into params.mdf.store.profile on publish.
 	 */
 	storeProfile: StoreProfileSettings;
+	/** Postal address for campaign email footers. Kept apart from `storeProfile` so it never reaches a website. */
+	newsletterPostalAddress: string;
 	/**
 	 * Local product cover paths (offerId → vault-relative path), same contract as logo/avatar.
 	 * Merged into params.mdf.store.offers[].imageUrl on publish when the API omits imageUrl.
@@ -165,6 +167,7 @@ const DEFAULT_SETTINGS: FridaySettings = {
 		avatar: '',
 		socials: [],
 	},
+	newsletterPostalAddress: '',
 	offerImagePaths: {},
 	workspaceId: null,
 	mdfKeyEnv: null,
@@ -242,6 +245,7 @@ export default class FridayPlugin extends Plugin {
 	
 	studioComponent?: {
 		onAccountUpdated?: () => void | Promise<void>;
+		openBilling?: () => void | Promise<void>;
 		openApp?: (request: { name: string; preview: boolean; publish?: boolean }) => void | Promise<void>;
 	}
 
@@ -306,7 +310,10 @@ export default class FridayPlugin extends Plugin {
 									`Account refresh failed: ${r.error}`,
 						5000,
 					);
-					void this.studioComponent?.onAccountUpdated?.();
+					const openBilling =
+						event === 'upgrade' || params.return === 'billing';
+					if (openBilling) void this.studioComponent?.openBilling?.();
+					else void this.studioComponent?.onAccountUpdated?.();
 				}
 			}
 		});
@@ -1041,24 +1048,38 @@ export default class FridayPlugin extends Plugin {
 	 */
 	async openAccountInBrowser(opts?: {
 		intent?: 'claim' | 'upgrade';
+		purpose?: 'claim' | 'upgrade';
+		plan?: 'personal' | 'pro';
+		returnTo?: 'billing';
 	}): Promise<void> {
-		const intent: 'claim' | 'upgrade' =
-			opts?.intent === 'upgrade' ? 'upgrade' : 'claim';
+		const purpose: 'claim' | 'upgrade' =
+			opts?.purpose === 'upgrade' || opts?.intent === 'upgrade' ? 'upgrade' : 'claim';
+		const signedIn = Boolean(
+			this.settings.mdfKey &&
+				this.settings.mdfKeyKind === 'user' &&
+				!this.settings.mdfAccountSignedOut,
+		);
 		const key = this.settings.mdfKey || null;
 		const base = resolveAccountBaseUrl(this.settings);
+		const returnEvent = purpose === 'upgrade' ? 'upgrade' : 'claim';
 		const q = new URLSearchParams({
-			intent,
-			source: 'obsidian',
+			purpose,
+			source: 'plugin',
 			plugin: OBSIDIAN_PROTOCOL_PLUGIN,
 		});
-		if (key) q.set('key', key);
-		if (intent === 'upgrade') {
-			q.set('plan', 'personal');
-			q.set('upgrade', 'personal'); // compat with older Account pages
+		if (purpose === 'claim' || !signedIn) {
+			q.set('intent', 'claim');
+			if (key) q.set('key', key);
+		} else {
+			q.set('claimed', '1');
+		}
+		if (purpose === 'upgrade') {
+			q.set('return', opts?.returnTo || 'billing');
+			if (opts?.plan === 'personal' || opts?.plan === 'pro') q.set('plan', opts.plan);
 		}
 		q.set(
 			'return_protocol',
-			`obsidian://${OBSIDIAN_PROTOCOL_ACTION}?plugin=${OBSIDIAN_PROTOCOL_PLUGIN}&event=${intent}&status=ok`,
+			`obsidian://${OBSIDIAN_PROTOCOL_ACTION}?plugin=${OBSIDIAN_PROTOCOL_PLUGIN}&event=${returnEvent}&status=ok${purpose === 'upgrade' ? '&return=billing' : ''}`,
 		);
 		window.open(`${base}/?${q.toString()}`);
 	}
@@ -1079,6 +1100,8 @@ export default class FridayPlugin extends Plugin {
 			: [];
 		this.settings.dnsCredentialSecrets = { ...(this.settings.dnsCredentialSecrets ?? {}) };
 		this.settings.offerImagePaths = { ...(this.settings.offerImagePaths ?? {}) };
+		this.settings.newsletterPostalAddress =
+			typeof this.settings.newsletterPostalAddress === 'string' ? this.settings.newsletterPostalAddress : '';
 		{
 			const sp = this.settings.storeProfile;
 			this.settings.storeProfile = {

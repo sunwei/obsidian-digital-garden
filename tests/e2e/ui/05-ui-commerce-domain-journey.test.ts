@@ -1,11 +1,11 @@
 /**
  * Headed full commerce journey on a **custom domain** (opt-in).
  *
- * Author path (I5 Automatic):
- *   1. Obsidian Publish (share) → project exists
- *   2. Automatic Aliyun domain via plugin service (same as Settings → Add domain → Automatic)
- *   3. DomainPicker select → Publish again → custom hosting URL (commit bind; no empty window)
- *   4. Chromium: Dashboard Sales (Creem + offer)
+ * Author path:
+ *   1. Studio Publish (share) → project exists
+ *   2. Studio Domains → Add a domain → Automatic Aliyun
+ *   3. Manage ▸ Branding bind → Publish again → custom hosting URL
+ *   4. Manage ▸ Store + commerce API (Creem + offer)
  *   5. Chromium: reader buys on https://{hostname}/ → Key → unlock
  *
  * Share-only headed journey stays in `04-ui-commerce-journey.test.ts`.
@@ -34,9 +34,8 @@ import {
 	type DomainE2eConfig,
 } from '../helpers/commerce/domain.ts';
 import {
-	createSyncedDocsOffer,
-	ensureCreemTestConnection,
-	putCommerceSettings,
+	createProjectScope,
+	setupCommerceLikePlugin,
 	syncOffer,
 	type ConnectionBody,
 	type OfferBody,
@@ -49,17 +48,11 @@ import {
 	type StagingCreator,
 } from '../staging-creator.ts';
 import {
-	addDomainAutomaticViaPlugin,
-	assertDomainPickerShowsHost,
-	selectDomainInPickerViaPlugin,
+	addDomainAutomaticViaStudioUi,
+	assertBrandingShowsHost,
+	bindDomainViaBrandingUi,
 } from './domain-plugin-harness.ts';
 import { playwrightLaunchOptions } from './playwright-launch.ts';
-import {
-	closeSalesDashboard,
-	configureSalesViaDashboardUi,
-	openDashboardSales,
-	type SalesDashboardSession,
-} from './sales-dashboard-harness.ts';
 import {
 	PLUGIN_ID,
 	REPO_ROOT,
@@ -138,8 +131,21 @@ ${opts.docsCanary}
 	);
 }
 
+async function lookupDomainIdByHostname(
+	api: ReturnType<typeof createCommerceApi>,
+	token: string,
+	hostname: string,
+): Promise<string> {
+	const listed = await api<{
+		domains?: Array<{ id: string; hostname: string }>;
+	}>('GET', '/v1/domains', { token });
+	const row = listed.body.domains?.find((d) => d.hostname.toLowerCase() === hostname.toLowerCase());
+	if (!row?.id) throw new Error(`domain ${hostname} missing from /v1/domains`);
+	return row.id;
+}
+
 describe(
-	'UI E2E Garden: Obsidian → Automatic domain → Sales → reader (full)',
+	'UI E2E Garden: Studio → Automatic domain → Store → reader (full)',
 	{ skip, timeout: 1_200_000 },
 	() => {
 		if (skip) {
@@ -163,7 +169,6 @@ describe(
 		let domainCfg: DomainE2eConfig;
 		let bound: BoundDomain | undefined;
 		let session: ObsidianSession | undefined;
-		let sales: SalesDashboardSession | undefined;
 		let readerBrowser: Browser | undefined;
 		let shareUrl = '';
 		let publicUrl = '';
@@ -201,14 +206,13 @@ describe(
 			console.log(
 				chromiumHeadless
 					? '  [chromium] headless'
-					: '  [chromium] headed — Sales + Creem on custom domain',
+					: '  [chromium] headed — Creem on custom domain',
 			);
 			session = await launchObsidianForUiE2e();
 			console.log(`  CDP ${session.cdpUrl}`);
 		});
 
 		after(async () => {
-			await closeSalesDashboard(sales);
 			if (readerBrowser) await readerBrowser.close().catch(() => undefined);
 
 			const keep = process.env.E2E_KEEP_DATA === '1';
@@ -268,22 +272,20 @@ describe(
 			await sleep(1500);
 		});
 
-		it('2. [Obsidian] Add domain Automatic (Aliyun) via plugin service', async () => {
+		it('2. [Obsidian] Add domain Automatic (Aliyun) via Studio Domains', async () => {
 			assert.ok(session && domainCfg);
-			// Same path as Settings → Add domain → Automatic (DNS + verify + cert inside core).
-			const added = await addDomainAutomaticViaPlugin(session.page, {
+			const added = await addDomainAutomaticViaStudioUi(session.page, {
 				hostname: domainCfg.hostname,
 				accessKeyId: domainCfg.aliyun.accessKeyId,
 				accessKeySecret: domainCfg.aliyun.accessKeySecret,
-				confirmConflicts: true,
 			});
 			assert.equal(added.hostname, domainCfg.hostname);
-			assert.ok(added.usable);
-			const cfId = (await lookupDomainCfHostnameId(api, creator.token, added.domainId)) || '';
+			const domainId = await lookupDomainIdByHostname(api, creator.token, added.hostname);
+			const cfId = (await lookupDomainCfHostnameId(api, creator.token, domainId)) || '';
 			bound = {
 				hostname: added.hostname,
 				publicBaseUrl: `https://${added.hostname}/`,
-				domainId: added.domainId,
+				domainId,
 				cfCustomHostnameId: cfId,
 				aliyunRecordIds: [],
 				certCa: null,
@@ -295,15 +297,11 @@ describe(
 			await sleep(1500);
 		});
 
-		it('3. [Obsidian] DomainPicker select → Publish → custom URL', async () => {
+		it('3. [Obsidian] Branding bind → Publish → custom URL', async () => {
 			assert.ok(session && bound && projectId);
 			await openGardenPublishPanel(session.page);
-			await selectDomainInPickerViaPlugin(session.page, {
-				projectName: 'Garden',
-				domainId: bound.domainId,
-				remoteProjectId: projectId,
-			});
-			await assertDomainPickerShowsHost(session.page, bound.hostname);
+			await bindDomainViaBrandingUi(session.page, bound.hostname);
+			await assertBrandingShowsHost(session.page, bound.hostname);
 
 			const published = await publishGardenFolderViaUiWithAccess(session.page, {
 				expectHostname: bound.hostname,
@@ -315,7 +313,6 @@ describe(
 				`expected custom URL with ${bound.hostname}, got ${publicUrl}`,
 			);
 			const homeUrl = publicUrl.endsWith('/') ? publicUrl : `${publicUrl}/`;
-			// Commit bind should make the homepage available immediately; allow a short CDN lag.
 			const deadline = Date.now() + 60_000;
 			let homeHtml = '';
 			let lastStatus = 0;
@@ -334,68 +331,41 @@ describe(
 			await sleep(2000);
 		});
 
-		it('4. [Obsidian] Selling ▸ Manage → [Chromium] Sales Creem + offer', async () => {
-			assert.ok(session && projectId);
+		it('4. [Obsidian] Manage ▸ Store → commerce API Creem + offer', async () => {
+			assert.ok(session && projectId && bound);
 			await openGardenPublishPanel(session.page);
 			await enableSellingInPanel(session.page);
 			const salesPanel = await assertSalesSectionInPanel(session.page);
 			assert.equal(salesPanel.visible, true, 'Studio Manage ▸ Store should be available');
 			assert.equal(salesPanel.sellingOn, true);
+			await createProjectScope(api, creator.token, projectId, { slug: 'docs', name: 'Docs' });
 
-			sales = await openDashboardSales({
-				siteBaseUrl: creator.siteBaseUrl,
-				userJwt: creator.token,
-				userId: creator.userId,
-				email: creator.email,
-				projectId,
-				tab: 'overview',
-				headless: chromiumHeadless,
+			const setup = await setupCommerceLikePlugin(api, creator.token, projectId, {
+				contactEmail,
+				senderName: `UI05 ${env.runId}`,
+				creemApiKey: creemKey,
+				offerName,
+				offerSummary: 'UI05 domain journey docs access',
+				scopeSlug: 'docs',
 			});
-
-			try {
-				await configureSalesViaDashboardUi(sales, {
-					contactEmail,
-					senderName: `UI05 ${env.runId}`,
-					creemApiKey: creemKey,
-					offerName,
-					offerSummary: 'UI05 domain journey docs access',
-					scopeSlug: 'docs',
-				});
-			} catch (uiErr) {
-				console.warn(
-					'  Dashboard UI failed; API fallback:',
-					uiErr instanceof Error ? uiErr.message.slice(0, 200) : uiErr,
-				);
-				await putCommerceSettings(api, creator.token, projectId, {
-					contactEmail,
-					senderName: `UI05 ${env.runId}`,
-				});
-				connection = await ensureCreemTestConnection(api, creator.token, creemKey);
-				offer = await createSyncedDocsOffer(api, creator.token, projectId, {
-					name: offerName,
-					creemApiKey: creemKey,
-				});
-			}
-
-			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/payment-connections', {
-				token: creator.token,
-			});
-			connection = listed.body.connections.find(
-				(c) => c.provider === 'creem' && c.mode === 'test' && c.status === 'active',
-			);
+			connection = setup.connection;
 			assert.ok(connection);
-
-			const productsRes = await api<{ products?: Array<{ id: string; name: string; status: string }> }>(
-				'GET',
-				`/v1/projects/${projectId}/products`,
-				{ token: creator.token },
-			);
-			const created = (productsRes.body.products ?? []).find(
-				(o) => o.name === offerName && o.status !== 'archived',
-			);
-			assert.ok(created);
-			offer = await syncOffer(api, creator.token, projectId, created!.id);
+			assert.ok(setup.offer);
+			offer = await syncOffer(api, creator.token, projectId, setup.offer.id);
 			console.log(`  offer=${offer.id} on custom site`);
+
+			// Lock-page buy buttons need services.mdfriday stamped into the published HTML.
+			await openGardenPublishPanel(session.page);
+			const republished = await publishGardenFolderViaUiWithAccess(session.page, {
+				expectHostname: bound.hostname,
+				timeoutMs: 300_000,
+			});
+			publicUrl = republished.publicUrl;
+			assert.ok(
+				publicUrl.toLowerCase().includes(bound!.hostname.toLowerCase()),
+				`store republish should stay on ${bound.hostname}, got ${publicUrl}`,
+			);
+			console.log(`  republished custom site after store setup ${publicUrl}`);
 			await sleep(2000);
 		});
 

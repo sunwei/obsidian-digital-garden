@@ -1,10 +1,10 @@
 /**
  * G3 — Headed Garden Access journey (staging), page-frontmatter model:
  * Multi-scope fixture on disk (home public + docs/members protected) →
- * Obsidian Publish UI (no sidebar Access editor) → assert published HTML:
+ * Studio Publish → Manage Access → assert published HTML:
  * home readable, each detail locked (no canary / format-2 shell).
  *
- * Dashboard multi-grant unlock/revoke lives in G4 (04-access-multiscope-dashboard).
+ * Multi-grant unlock/revoke lives in G4 (04-access-multiscope).
  * Root is public → no auto sharedKeys / Notice key.
  *
  * Skip without Obsidian.app or when E2E_SKIP / E2E_SKIP_UI / E2E_SKIP_ACCESS=1.
@@ -217,12 +217,12 @@ describe(
 			await closeObsidianSession(session);
 		});
 
-		it('1. Sidebar has no Access editor; Dashboard manage-keys link present', async () => {
+		it('1. Studio Manage ▸ Access is present; no old Access editor', async () => {
 			assert.ok(session, 'Obsidian session missing');
 			await openGardenPublishPanel(session.page);
 			const link = await assertAccessKeysLinkInPanel(session.page);
 			assert.ok(link.visible);
-			console.log(`  access keys link ${link.hrefOrDisabled}`);
+			console.log(`  access page ${link.hrefOrDisabled}`);
 
 			// Disk fixture still has multi-scope frontmatter (not written by sidebar)
 			const docsOnDisk = readFileSync(path.join(SMOKE_VAULT, 'Garden/docs.md'), 'utf8');
@@ -232,7 +232,7 @@ describe(
 			assert.doesNotMatch(indexOnDisk, /access:\s*protected/);
 		});
 
-		it('2. Publish via Garden UI (page frontmatter, no sidebar Access)', async () => {
+		it('2. Publish via Studio (page frontmatter, Manage Access)', async () => {
 			assert.ok(session, 'Obsidian session missing');
 			const published = await publishGardenFolderViaUiWithAccess(session.page);
 			publicUrl = published.publicUrl;

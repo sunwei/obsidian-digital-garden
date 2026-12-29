@@ -19,6 +19,16 @@ function toItem(row: Record<string, unknown>): ManageResourceItem {
 	};
 }
 
+/** Resource lists are keyed by slug, so keep only the first row for each slug. */
+function uniqueBySlug<T extends { slug: string }>(items: T[]): T[] {
+	const seen = new Set<string>();
+	return items.filter((item) => {
+		if (seen.has(item.slug)) return false;
+		seen.add(item.slug);
+		return true;
+	});
+}
+
 export async function loadStudioResources(
 	plugin: FridayPlugin,
 	projectName: string
@@ -26,7 +36,7 @@ export async function loadStudioResources(
 	const ops = manageOperations(plugin);
 	if (!ops) return [];
 	const rows = await ops.listResources(workspacePath(plugin), projectName, await authToken(plugin));
-	return (rows ?? []).map(toItem);
+	return uniqueBySlug((rows ?? []).map(toItem));
 }
 
 /**
@@ -40,7 +50,7 @@ export async function loadStudioProjectResourceChoices(
 	const ops = manageOperations(plugin);
 	if (!ops) return [];
 	const rows = await ops.listProjectResources(workspacePath(plugin), projectName, await authToken(plugin));
-	return (rows ?? []).map((row) => ({
+	return uniqueBySlug((rows ?? []).map((row) => ({
 		slug: row.slug,
 		name: row.name,
 		pageCount: row.pageCount,
@@ -49,7 +59,7 @@ export async function loadStudioProjectResourceChoices(
 		declaredIn: row.slug || null,
 		sharedKeyEnabled: false,
 		projectTitle: row.projectTitle
-	}));
+	})));
 }
 
 /** Resources stored in the workspace cache, without a remote request. Null when nothing is cached. */
@@ -60,7 +70,7 @@ export async function loadCachedStudioResources(
 	const ops = manageOperations(plugin);
 	if (!ops) return null;
 	const rows = await ops.listResources(workspacePath(plugin), projectName, null, true);
-	return rows ? rows.map(toItem) : null;
+	return rows ? uniqueBySlug(rows.map(toItem)) : null;
 }
 
 export type SaveStudioResourceResult =

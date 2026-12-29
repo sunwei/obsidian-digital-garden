@@ -43,6 +43,7 @@
 		displayName: initial.displayName,
 		bio: initial.bio,
 		avatar: initial.avatar,
+		postalAddress: untrack(() => plugin.settings.newsletterPostalAddress ?? ''),
 		socials: buildSocials(initial)
 	});
 	let saving = $state(false);
@@ -74,6 +75,9 @@
 		displayNamePlaceholder: t('profile_display_name_ph'),
 		bio: t('profile_bio'),
 		bioPlaceholder: t('profile_bio_ph'),
+		postalAddress: untrack(() => studioT(plugin, 'campaigns_address')),
+		postalAddressPlaceholder: untrack(() => studioT(plugin, 'profile_address_ph')),
+		postalAddressHint: untrack(() => studioT(plugin, 'profile_address_hint')),
 		avatar: t('profile_avatar'),
 		addPhoto: t('profile_add_photo'),
 		replacePhoto: t('profile_replace_photo'),
@@ -116,6 +120,7 @@
 				socials
 			});
 			plugin.settings.storeProfile = next;
+			plugin.settings.newsletterPostalAddress = (value.postalAddress ?? '').trim();
 			await plugin.saveSettings();
 			onChanged?.();
 			new Notice(t('profile_saved'), 2000);

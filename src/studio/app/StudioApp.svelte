@@ -13,6 +13,7 @@
 	import { STUDIO_NAVBAR_LOGO_SVG } from '../navbar-logo';
 	import AppsHomePage from './pages/AppsHomePage.svelte';
 	import DomainsHomePage from './pages/DomainsHomePage.svelte';
+	import UsageBillingPage from './pages/UsageBillingPage.svelte';
 	import AddDomainPage from './pages/AddDomainPage.svelte';
 	import AudienceHomePage from './pages/AudienceHomePage.svelte';
 	import AudiencePersonPage from './pages/AudiencePersonPage.svelte';
@@ -28,6 +29,9 @@
 	import { captureStudioSitePreview } from './adapters/capture-site-preview';
 	import { listStudioDomains } from './adapters/domains';
 	import { studioT } from './i18n';
+	import { startBillingCheckout } from './adapters/billing';
+	import { studioApi } from './adapters/studio-api';
+	import type { ProfileMenuGroupSpec } from '@mdfriday/ui/profile-menu';
 
 	interface Props {
 		plugin: FridayPlugin;
@@ -46,6 +50,10 @@
 	}
 
 	let nav = $state<StudioTopbarNav>('apps');
+	let billingOpen = $state(false);
+	let billingRefresh = $state(0);
+	let pendingBillingReturn = $state(false);
+	let domainSlots = $state({ used: 0, max: 0 });
 	let domainsView = $state<DomainsView>('list');
 	let audienceView = $state<AudienceView>({ name: 'list' });
 	let campaignsView = $state<CampaignsView>({ name: 'list' });
@@ -196,6 +204,14 @@
 	async function refreshDomains() {
 		domainsLoading = true;
 		domains = await listStudioDomains(plugin);
+		const listed = await studioApi(plugin, 'GET', '/v1/domains');
+		const quota = listed.json && typeof listed.json.quota === 'object' && listed.json.quota
+			? (listed.json.quota as { used?: number; max?: number })
+			: null;
+		domainSlots = {
+			used: typeof quota?.used === 'number' ? quota.used : 0,
+			max: typeof quota?.max === 'number' ? quota.max : 0,
+		};
 		domainsLoading = false;
 		domainsLoaded = true;
 	}
@@ -233,9 +249,10 @@
 					await mgr.refreshCloudflareAccount();
 				}
 				syncAuthFromPlugin();
-				if (authStatus === 'authenticated') {
-					await applyAccountUpdate();
-				}
+				// Upgrade returns through the protocol handler. Do not treat an
+				// already signed-in plugin as a completed checkout.
+				if (pendingBillingReturn) return;
+				if (authStatus === 'authenticated') await applyAccountUpdate();
 			})();
 		}, 2500);
 	}
@@ -252,6 +269,7 @@
 	onMount(() => {
 		plugin.studioComponent = {
 			onAccountUpdated: () => applyAccountUpdate(),
+			openBilling: () => openBillingAfterUpgrade(),
 			openApp: (request) => openAppWithPreview(request)
 		};
 		const langRef = plugin.app.workspace.on('friday:language-changed', () => {
@@ -286,6 +304,7 @@
 	function navigate(key: StudioTopbarNav) {
 		activeAppId = null;
 		autoPreviewId = null;
+		billingOpen = false;
 		nav = key;
 		if (key !== 'domains') domainsView = 'list';
 		if (key !== 'audience') audienceView = { name: 'list' };
@@ -341,12 +360,49 @@
 	}
 
 	async function handleLogin() {
-		await plugin.openAccountInBrowser({ intent: 'claim' });
+		await plugin.openAccountInBrowser({ purpose: 'claim', intent: 'claim' });
 		startClaimPoll();
 	}
 
-	function handleUpgrade() {
-		window.open('https://mdfriday.com/pricing/', '_blank', 'noreferrer');
+	async function handleUpgrade(plan?: 'personal' | 'pro') {
+		pendingBillingReturn = true;
+		await plugin.openAccountInBrowser({
+			purpose: 'upgrade',
+			plan,
+			returnTo: 'billing',
+		});
+		startClaimPoll();
+	}
+
+	function openBilling() {
+		activeAppId = null;
+		autoPreviewId = null;
+		billingOpen = true;
+		billingRefresh += 1;
+	}
+
+	async function openBillingAfterUpgrade() {
+		pendingBillingReturn = false;
+		stopClaimPoll();
+		const mgr = plugin.projectServiceManager;
+		if (mgr && plugin.settings.mdfKey) await mgr.refreshCloudflareAccount();
+		syncAuthFromPlugin();
+		openBilling();
+		await refreshCurrentPage();
+	}
+
+	const signedInProfileGroups = $derived.by((): ProfileMenuGroupSpec[] | undefined => {
+		if (authStatus !== 'authenticated') return undefined;
+		return [
+			{ id: 'settings', items: [{ id: 'user-settings' }, { id: 'billing' }] },
+			{ id: 'resources', items: [{ id: 'docs' }, { id: 'support' }] }
+		];
+	});
+
+	async function addDomainSlot() {
+		const result = await startBillingCheckout(plugin, { kind: 'domain', interval: 'year' });
+		if (result.checkoutUrl) window.open(result.checkoutUrl, '_blank', 'noreferrer');
+		else await refreshDomains();
 	}
 
 	async function handleLogout() {
@@ -391,8 +447,10 @@
 			onProjectDeleted={projectDeleted}
 			onLogin={() => void handleLogin()}
 			onLogout={() => void handleLogout()}
-			onUpgrade={() => handleUpgrade()}
+			onUpgrade={() => void handleUpgrade()}
 			onUserSettings={() => plugin.openSettingsTab()}
+			onBilling={openBilling}
+			profileGroups={signedInProfileGroups}
 			onAppearanceChange={(v) => stub('appearance', v)}
 		/>
 		{/key}
@@ -412,11 +470,21 @@
 			onLogin={() => void handleLogin()}
 			onLogout={() => void handleLogout()}
 			onUserSettings={() => plugin.openSettingsTab()}
-			onUpgrade={() => handleUpgrade()}
+			onUpgrade={() => void handleUpgrade()}
+			onBilling={openBilling}
+			profileGroups={signedInProfileGroups}
 		/>
 
 		<main class="studio-main">
-			{#if nav === 'apps'}
+			{#if billingOpen}
+				<UsageBillingPage
+					{plugin}
+					{i18nTick}
+					signedIn={authStatus === 'authenticated'}
+					refreshToken={billingRefresh}
+					onUpgrade={(plan) => void handleUpgrade(plan)}
+				/>
+			{:else if nav === 'apps'}
 				<AppsHomePage
 					{plugin}
 					{i18nTick}
@@ -441,6 +509,10 @@
 					{plugin}
 					{i18nTick}
 					{domains}
+					usedSlots={domainSlots.used}
+					maxSlots={domainSlots.max}
+					canAddSlot={authStatus === 'authenticated' && domainSlots.max >= 0 && (plugin.settings.mdfKeyPlan === 'personal' || plugin.settings.mdfKeyPlan === 'pro')}
+					onAddSlot={() => void addDomainSlot()}
 					loading={domainsLoading || !domainsLoaded}
 					onAdd={openAddDomain}
 					onSelect={(domain) => stub('open-domain', domain.name)}

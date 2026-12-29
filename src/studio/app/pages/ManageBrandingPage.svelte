@@ -15,6 +15,7 @@
 	import {
 		loadStudioBranding,
 		resolveStudioBrandSrc,
+		saveStudioBadge,
 		saveStudioBranding
 	} from '../adapters/branding';
 	import {
@@ -28,6 +29,7 @@
 	import { Notice } from 'obsidian';
 	import { manageOperations, workspacePath } from '../adapters/manage-data';
 	import { studioT } from '../i18n';
+	import { canRemoveBranding } from '../../../settings/domains/domain-view';
 	import { confirmMoveDomain } from '../../../settings/domains/move-domain-modal';
 	import type { ObsidianMoveImpact } from '@mdfriday/core';
 	import { manageBrandingCopy } from '../copy';
@@ -54,6 +56,8 @@
 	let faviconSrc = $state<string | null>(null);
 	let navLinks = $state<NavLinkItem[]>([]);
 	let images = $state<ImageSearchItem[]>([]);
+	let showBadge = $state(true);
+	let badgeBusy = $state(false);
 	let saving = $state(false);
 	let addingDomain = $state(false);
 	let domainBusy = $state(false);
@@ -77,6 +81,7 @@
 		faviconSrc = branding.faviconSrc;
 		navLinks = branding.navLinks;
 		images = branding.images;
+		showBadge = branding.showBadge;
 	}
 
 	async function reloadDomains() {
@@ -99,6 +104,7 @@
 			faviconSrc = branding.faviconSrc;
 			navLinks = branding.navLinks;
 			images = branding.images;
+			showBadge = branding.showBadge;
 		});
 		let domainsRefreshed = false;
 		void loadCachedStudioBrandingDomains(plugin, projectName).then((cached) => {
@@ -310,6 +316,32 @@
 			resolveSrc={(path) => resolveStudioBrandSrc(plugin, path)}
 		/>
 
+		<div class="branding-badge">
+			<SettingsSection gap="0.75rem">
+				<SettingsCard title={t('branding_badge_title')}>
+					{#if canRemoveBranding(plugin)}
+						<label class="branding-badge__row">
+							<input
+								type="checkbox"
+								checked={!showBadge}
+								disabled={badgeBusy}
+								onchange={async (event) => {
+									const hide = (event.currentTarget as HTMLInputElement).checked;
+									badgeBusy = true;
+									const ok = await saveStudioBadge(plugin, app.name, !hide);
+									badgeBusy = false;
+									if (ok) showBadge = !hide;
+								}}
+							/>
+							<span>{t('branding_badge_hide')}</span>
+						</label>
+					{:else}
+						<p class="branding-domains__hint">{t('branding_badge_locked')}</p>
+					{/if}
+				</SettingsCard>
+			</SettingsSection>
+		</div>
+
 		<div class="branding-domains">
 			<SettingsSection gap="0.75rem">
 				{#snippet headerEnd()}
@@ -464,6 +496,16 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
+	}
+
+	.branding-badge {
+		margin-top: 1.25rem;
+	}
+
+	.branding-badge__row {
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
 	}
 
 	.branding-domains__row {

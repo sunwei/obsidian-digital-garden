@@ -30,6 +30,7 @@ import { brandPathsFromParams } from '../branding/brand-path';
 import { syncSubscribeOnPublish } from '../subscribe/subscribe-service';
 import { ensureCommerceStubPages, syncCommerceOnPublish } from '../commerce/commerce-service';
 import { stageBrandAssets } from '../branding/stage-brand-assets';
+import { canRemoveBranding } from '../settings/domains/domain-view';
 import { classifyBuildError, reportBuildEvent } from './build-analytics';
 import { toVaultRelativePath } from './project-path';
 
@@ -819,6 +820,8 @@ export class ProjectServiceManager {
 		}
 
 		// Subscribe capability: stamp project id + endpoint into params.subscribe, PATCH the server flag on change.
+		await this.stampBrandingEntitlement(projectName);
+
 		if (binding.cloudflareProjectId) {
 			await syncSubscribeOnPublish(this.plugin, {
 				projectName,
@@ -845,6 +848,25 @@ export class ProjectServiceManager {
 			publicUrl,
 			...(hosting ? { hosting } : {}),
 		};
+	}
+
+	/** Free and guests keep the MDFriday badge. Personal and Pro may hide it. */
+	private async stampBrandingEntitlement(projectName: string): Promise<void> {
+		try {
+			const config = await this.getConfig(projectName);
+			const params = {
+				...(config.params && typeof config.params === 'object' && !Array.isArray(config.params)
+					? (config.params as Record<string, unknown>)
+					: {}),
+			};
+			const hidden = canRemoveBranding(this.plugin) && params.branding === false;
+			const next = hidden ? false : true;
+			if (params.branding === next) return;
+			params.branding = next;
+			await this.saveConfig(projectName, 'params', params);
+		} catch (error) {
+			console.warn('[ProjectServiceManager] Failed to apply branding entitlement', error);
+		}
 	}
 
 	/**

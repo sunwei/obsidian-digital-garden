@@ -7,8 +7,13 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { requestUrl, type TFile } from 'obsidian';
+import { parseYaml, requestUrl, type TFile } from 'obsidian';
 import {
+	buildNewsletterThemeParams,
+	listNewsletterImageAssets,
+	renderPreviewEmail,
+	rewriteNewsletterImageAssets,
+	type NewsletterMetadata,
 	transformBuiltNewsletterDir,
 	type EmailArtifact,
 	type NewsletterFsPort,
@@ -18,19 +23,16 @@ import {
 } from '@mdfriday/core';
 import type FridayPlugin from '../main';
 import { resolveApiBaseUrl } from '../cloudflare-env';
-import {
-	collectNoteMediaFiles,
-	NOTE_MEDIA_STATIC_PREFIX,
-	rewriteNoteSourceForStagedMedia,
-	stageNoteMediaToStatic,
-} from '../media/note-media';
 import { themeApiService } from '../theme/themeApiService';
 import { entryToMdfridayParams, entryToModuleImport } from '../theme/theme-config';
 import type { CatalogEntry } from '../theme/types';
 import {
 	buildNewsletterMarkdownWithFrontmatter,
+	parseNoteForNewsletter,
 	pickNewsletterTheme,
+	type ParsedNewsletterNote,
 } from './newsletter-core';
+import { prepareNewsletterMedia } from './newsletter-media';
 
 const NEWSLETTER_LOCAL_PROJECT_NAME = '_mdf_newsletter_build';
 
@@ -43,6 +45,9 @@ export interface BuiltNewsletterResult {
 	preflight: PreflightReport;
 	inlinedStylesheets: string[];
 	missingStylesheets: string[];
+	metadata: NewsletterMetadata;
+	/** Images referenced by the issue that could not be found. */
+	missingMedia: string[];
 }
 
 export interface PublishedNewsletterReleaseResult {
@@ -139,9 +144,63 @@ export async function ensureRemoteNewsletterProject(
 	return { success: true, projectId: created.data.id };
 }
 
+export async function readNewsletterNote(plugin: FridayPlugin, note: TFile): Promise<ParsedNewsletterNote> {
+	return parseNoteForNewsletter(await plugin.app.vault.cachedRead(note), note.basename, new Date(), parseYaml);
+}
+
+let buildQueue: Promise<unknown> = Promise.resolve();
+
+/** Every issue shares one local build project, so builds and uploads run one at a time. */
+export function withNewsletterBuildLock<T>(task: () => Promise<T>): Promise<T> {
+	const run = buildQueue.then(task, task);
+	buildQueue = run.catch(() => undefined);
+	return run;
+}
+
+const remoteCssCache = new Map<string, string>();
+
+async function fetchRemoteCss(url: string): Promise<string | null> {
+	const cached = remoteCssCache.get(url);
+	if (cached) return cached;
+	const res = await requestUrl({ url, method: 'GET', throw: false });
+	if (res.status < 200 || res.status >= 300 || !res.text) return null;
+	remoteCssCache.set(url, res.text);
+	return res.text;
+}
+
+const IMAGE_MIME: Record<string, string> = {
+	png: 'image/png',
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	gif: 'image/gif',
+	webp: 'image/webp',
+	svg: 'image/svg+xml',
+	bmp: 'image/bmp',
+	ico: 'image/x-icon',
+	avif: 'image/avif',
+};
+
+/** Preview HTML with placeholders filled and issue images read from the local build. */
+export async function renderLocalNewsletterPreview(built: BuiltNewsletterResult): Promise<string> {
+	const { emailHtml, canonicalBaseUrl } = built.artifact;
+	const local = new Map<string, string>();
+	for (const asset of listNewsletterImageAssets(emailHtml, canonicalBaseUrl)) {
+		const mime = IMAGE_MIME[path.extname(asset).slice(1).toLowerCase()];
+		const file = path.resolve(built.publicDir, asset);
+		if (!mime || !file.startsWith(path.resolve(built.publicDir) + path.sep)) continue;
+		try {
+			local.set(asset, `data:${mime};base64,${(await fs.promises.readFile(file)).toString('base64')}`);
+		} catch {
+			// Reported through missingMedia.
+		}
+	}
+	const html = rewriteNewsletterImageAssets(emailHtml, canonicalBaseUrl, (asset) => local.get(asset));
+	return renderPreviewEmail(html, { siteName: built.metadata.siteName });
+}
+
 /**
  * Stages a single Obsidian note + its local images into an isolated Foundry project configured
- * with the default `essay` newsletter theme, runs SSG build, and post-processes via `@mdfriday/core`'s
+ * with a newsletter theme (`essay` by default), runs SSG build, and post-processes via `@mdfriday/core`'s
  * `transformBuiltNewsletterDir` (CSS inlining, `/i/<slug>/` asset rewriting, plain text & preflight).
  */
 export async function buildNewsletterIssue(
@@ -154,12 +213,15 @@ export async function buildNewsletterIssue(
 		siteName: string;
 		subject: string;
 		previewText?: string;
+		themeSlug?: string;
+		/** Header and footer details stamped at `params.mdf.newsletter`. */
+		metadata?: Partial<NewsletterMetadata>;
 		senderId?: string | null;
 		fromLocalPart?: string | null;
 	},
 ): Promise<BuiltNewsletterResult> {
 	const catalog = await themeApiService.getAllThemes(plugin);
-	const theme = pickNewsletterTheme(catalog);
+	const theme = pickNewsletterTheme(catalog, opts.themeSlug);
 	if (!theme) {
 		throw new Error('No newsletter theme (such as "essay") found in the theme catalog.');
 	}
@@ -183,26 +245,32 @@ export async function buildNewsletterIssue(
 		projectPath = created.data.path;
 	}
 
-	// Clean content/ and static/media/ before staging the current note
 	const contentDir = path.join(projectPath, 'content');
 	const staticDir = path.join(projectPath, 'static');
-	const mediaRoot = path.join(staticDir, NOTE_MEDIA_STATIC_PREFIX);
 	await fs.promises.rm(contentDir, { recursive: true, force: true });
-	await fs.promises.rm(mediaRoot, { recursive: true, force: true });
 	await fs.promises.mkdir(contentDir, { recursive: true });
 	await fs.promises.mkdir(staticDir, { recursive: true });
 
-	// Read note & stage any referenced local images into static/media/...
-	let rawMarkdown = await plugin.app.vault.read(note);
-	const mediaFiles = await collectNoteMediaFiles(plugin, note);
-	if (mediaFiles.length > 0) {
-		const staged = await stageNoteMediaToStatic(plugin, mediaFiles, staticDir);
-		rawMarkdown = rewriteNoteSourceForStagedMedia(plugin, note, rawMarkdown, staged);
-	}
-
-	const normalizedMd = buildNewsletterMarkdownWithFrontmatter(rawMarkdown, {
-		title: opts.subject || note.basename,
-		...(opts.previewText ? { subtitle: opts.previewText } : {}),
+	const parsed = await readNewsletterNote(plugin, note);
+	const input = opts.metadata ?? { description: opts.previewText ?? parsed.description };
+	const media = await prepareNewsletterMedia(
+		plugin,
+		note,
+		parsed.bodyWithoutFrontmatter,
+		input.authorAvatar ?? '',
+		staticDir,
+	);
+	const metadata = buildNewsletterThemeParams({
+		siteName: opts.siteName,
+		...input,
+		subject: opts.subject || note.basename,
+		date: input.date || parsed.date,
+		authorAvatar: media.authorAvatar,
+	});
+	const normalizedMd = buildNewsletterMarkdownWithFrontmatter(media.body, {
+		title: metadata.subject,
+		subtitle: metadata.description,
+		date: metadata.date,
 	});
 	await fs.promises.writeFile(path.join(contentDir, '_index.md'), normalizedMd, 'utf8');
 
@@ -216,6 +284,7 @@ export async function buildNewsletterIssue(
 		languageCode: 'en',
 		params: {
 			mdfriday: mdfridayParams,
+			mdf: { newsletter: { ...metadata } },
 		},
 		module: {
 			imports: [moduleImport],
@@ -249,12 +318,16 @@ export async function buildNewsletterIssue(
 			...(opts.previewText !== undefined ? { previewText: opts.previewText } : {}),
 			senderId: opts.senderId ?? null,
 			fromLocalPart: opts.fromLocalPart ?? null,
-			fetchRemoteCss: async (url: string): Promise<string | null> => {
-				const res = await requestUrl({ url, method: 'GET', throw: false });
-				return res.status >= 200 && res.status < 300 ? res.text : null;
-			},
+			requireAssets: true,
+			fetchRemoteCss,
 		},
 	);
+
+	// A missing avatar is hidden instead of blocking the issue.
+	if (metadata.authorAvatar && transformed.missingAssets.includes(metadata.authorAvatar)) {
+		console.warn(`[newsletter] avatar missing from build, hidden: ${metadata.authorAvatar}`);
+		return buildNewsletterIssue(plugin, note, { ...opts, metadata: { ...input, authorAvatar: '' } });
+	}
 
 	return {
 		projectName,
@@ -265,6 +338,8 @@ export async function buildNewsletterIssue(
 		preflight: transformed.preflight,
 		inlinedStylesheets: transformed.inlinedStylesheets,
 		missingStylesheets: transformed.missingStylesheets,
+		metadata,
+		missingMedia: Array.from(new Set([...media.missing, ...transformed.missingAssets])),
 	};
 }
 

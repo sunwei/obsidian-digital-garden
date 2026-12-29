@@ -36,6 +36,7 @@
 		runStudioPublish,
 		type StudioRunKind
 	} from '../adapters/project-run';
+	import { exportStudioPreviewSite } from '../adapters/export-site';
 	import {
 		canRollbackStudioDeployments,
 		formatDeploymentTime,
@@ -65,6 +66,9 @@
 		onLogout: () => void;
 		onUpgrade: () => void;
 		onUserSettings: () => void;
+		onBilling?: () => void;
+		profileItems?: import('@mdfriday/ui/profile-menu').ProfileMenuItemSpec[];
+		profileGroups?: import('@mdfriday/ui/profile-menu').ProfileMenuGroupSpec[];
 		onAppearanceChange?: (value: ProfileAppearance) => void;
 		onToggleFavorite?: (name: string) => void;
 		onProjectDisabled?: () => void | Promise<void>;
@@ -90,6 +94,9 @@
 		onLogout,
 		onUpgrade,
 		onUserSettings,
+		onBilling,
+		profileItems,
+		profileGroups,
 		onAppearanceChange,
 		onToggleFavorite,
 		onProjectDisabled,
@@ -109,6 +116,7 @@
 	let previewError = $state('');
 	let publishError = $state('');
 	let previewUrl = $state('');
+	let exporting = $state(false);
 	let previewSession: number | undefined;
 	let liveUrl = $state('');
 	let panelSource = $state<'preview' | 'live'>('preview');
@@ -220,6 +228,7 @@
 		publishError = '';
 		progress = 0;
 		previewUrl = '';
+		exporting = false;
 		liveUrl = '';
 		panelSource = 'preview';
 		deployments = [];
@@ -252,6 +261,24 @@
 			void stopStudioPreviewSession(plugin, name, session);
 		};
 	});
+
+	async function exportPreviewSite() {
+		if (exporting || running || !previewUrl || previewError) return;
+		const name = app.name;
+		const id = app.id;
+		exporting = true;
+		try {
+			const result = await exportStudioPreviewSite(plugin, name);
+			if (id !== appId || !('path' in result)) return;
+			new Notice(t('export_site_done', { path: result.path }), 4000);
+		} catch (error) {
+			if (id !== appId) return;
+			const message = error instanceof Error ? error.message : String(error);
+			new Notice(t('export_site_failed', { error: message }), 5000);
+		} finally {
+			if (id === appId) exporting = false;
+		}
+	}
 
 	async function copyUrl(url: string): Promise<boolean> {
 		if (!url) return false;
@@ -365,9 +392,10 @@
 				});
 				if (id !== appId) return;
 				const ctx = await loadStudioProjectContext(plugin, name);
-				liveUrl = ctx.liveUrl || result.url;
+				liveUrl = result.url || ctx.liveUrl;
 				panelSource = 'live';
 				await refreshDeployments(name, id);
+				if (id === appId && result.url) liveUrl = result.url;
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -398,6 +426,9 @@
 		onLogout={onLogout}
 		onUpgrade={onUpgrade}
 		onUserSettings={onUserSettings}
+		{onBilling}
+		{profileItems}
+		{profileGroups}
 		{onAppearanceChange}
 	>
 		{#snippet start()}
@@ -501,8 +532,12 @@
 						visitLabel={t('preview_visit')}
 						copyLabel={t('live_copy')}
 						copiedLabel={t('apps_copied')}
+						exportLabel={t('export_site')}
+						exportingLabel={t('exporting')}
+						exporting={exporting}
 						onVisit={showPreviewInPanel}
 						onCopyLink={() => copyUrl(previewUrl)}
+						onExport={() => void exportPreviewSite()}
 					/>
 				{/if}
 

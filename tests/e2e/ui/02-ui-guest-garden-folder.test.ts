@@ -1,5 +1,5 @@
 /**
- * Headed UI E2E: drive real Obsidian.app, click Garden → Publish panel, assert public URL.
+ * Headed UI E2E: drive real Obsidian.app, Apps → Garden → Publish, assert public URL.
  *
  * Does NOT replace the headless API/core suite (tests/e2e/01-guest-garden-folder.test.ts).
  *
@@ -126,7 +126,7 @@ describe(
 			await closeObsidianSession(session);
 		});
 
-		it('1. click Garden + Publish in Obsidian UI and get public URL', async () => {
+		it('1. Apps → Garden → Publish in Studio and get public URL', async () => {
 			assert.ok(session, 'Obsidian session missing');
 			publicUrl = await publishGardenFolderViaUi(session.page);
 			assert.match(publicUrl, /^https:\/\/share\.fsky\.top\/s\/[^/]+\/$/);

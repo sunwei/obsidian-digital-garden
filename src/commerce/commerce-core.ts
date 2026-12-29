@@ -261,7 +261,7 @@ export function applyStoreCatalogToParams(
 /**
  * Build the next top-level commerce + services + params patches.
  * Always strips `params.commerce` (no dual-write / no leftover shell).
- * Enable is **user-driven** (`commerce.enable` / opts.enable) — site-params alone
+ * Enable comes from `commerce.enable` / opts.enable — site-params alone
  * must not flip selling on. When enable is true, upserts Store into params.navLinks.
  */
 export function applyCommerceConfig(
@@ -502,4 +502,12 @@ export function salesStatusFromOverview(body: Record<string, unknown> | null): S
 export function isCommerceEnabled(config: Record<string, unknown> | null | undefined): boolean {
 	if (!config) return false;
 	return readEnable(config);
+}
+
+/** A project with at least one product has commerce enabled. */
+export function resolveCommerceEnabled(
+	config: Record<string, unknown> | null | undefined,
+	productCount: number,
+): boolean {
+	return productCount > 0 || isCommerceEnabled(config);
 }

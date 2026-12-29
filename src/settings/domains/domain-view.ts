@@ -21,9 +21,14 @@ export function canUseCustomDomains(plugin: FridayPlugin): boolean {
 	return hasQuotaFeature(plugin, 'custom_domain', ['personal', 'pro']);
 }
 
-/** Account can enable Selling / commerce (Personal+ / `commerce` feature from account API). */
+/** Account can enable Selling / commerce (Pro or an active Pro trial). */
 export function canUseCommerce(plugin: FridayPlugin): boolean {
-	return hasQuotaFeature(plugin, 'commerce', ['personal', 'pro']);
+	return hasQuotaFeature(plugin, 'commerce', ['pro']);
+}
+
+/** Personal and Pro may hide the MDFriday badge. Free keeps it. */
+export function canRemoveBranding(plugin: FridayPlugin): boolean {
+	return hasQuotaFeature(plugin, 'remove_branding', ['personal', 'pro']);
 }
 
 /** Tell open UIs (settings tab, sidebar picker) that domains / selection changed. */

@@ -1,9 +1,9 @@
 /**
- * Headed full commerce journey: Obsidian (author) → Chromium (Dashboard + reader).
+ * Headed full commerce journey: Obsidian Studio (author) → Chromium (reader).
  *
- * 1. Obsidian: Personal seed → Advanced Selling → Publish
- * 2. Obsidian: Selling ▸ Manage in Dashboard (captures Sales URL)
- * 3. Chromium: Dashboard Sales — contact → Creem test → docs offer
+ * 1. Studio: Personal seed → Manage Store → enable commerce → Publish
+ * 2. Studio: Manage Store stays available after publish
+ * 3. Commerce API: contact → Creem test → docs offer
  * 4. Chromium: reader buys on share site → Key → unlock docs
  *
  * Chromium is headed by default (this is a watchable UI suite).
@@ -38,12 +38,6 @@ import {
 	type StagingCreator,
 } from '../staging-creator.ts';
 import { playwrightLaunchOptions } from './playwright-launch.ts';
-import {
-	closeSalesDashboard,
-	configureSalesViaDashboardUi,
-	openDashboardSales,
-	type SalesDashboardSession,
-} from './sales-dashboard-harness.ts';
 import {
 	PLUGIN_ID,
 	REPO_ROOT,
@@ -120,7 +114,7 @@ ${opts.docsCanary}
 }
 
 describe(
-	'UI E2E Garden: Obsidian author → Chromium Sales + reader (full)',
+	'UI E2E Garden: Studio author → Store + reader (full)',
 	{ skip, timeout: 720_000 },
 	() => {
 		if (skip) {
@@ -142,7 +136,6 @@ describe(
 		let creemKey = '';
 		let api = createCommerceApi(env.apiBase);
 		let session: ObsidianSession | undefined;
-		let sales: SalesDashboardSession | undefined;
 		let readerBrowser: Browser | undefined;
 		let publicUrl = '';
 		let projectId = '';
@@ -181,14 +174,13 @@ describe(
 			console.log(
 				chromiumHeadless
 					? '  [chromium] headless (E2E_HEADLESS=1)'
-					: '  [chromium] headed — watch Dashboard Sales + Creem + unlock',
+					: '  [chromium] headed — watch Creem + unlock',
 			);
 			session = await launchObsidianForUiE2e();
 			console.log(`  CDP ${session.cdpUrl}`);
 		});
 
 		after(async () => {
-			await closeSalesDashboard(sales);
 			if (readerBrowser) await readerBrowser.close().catch(() => undefined);
 
 			const keep = process.env.E2E_KEEP_DATA === '1';
@@ -221,19 +213,19 @@ describe(
 			});
 		});
 
-		it('1. [Obsidian] Advanced ▸ Selling on for Personal', async () => {
+		it('1. [Obsidian] Manage ▸ Store on for Personal', async () => {
 			assert.ok(session);
 			await openGardenPublishPanel(session.page);
 			const salesPanel = await assertSalesSectionInPanel(session.page);
 			assert.ok(salesPanel.visible);
 			await enableSellingInPanel(session.page);
 			const after = await assertSalesSectionInPanel(session.page);
-			assert.equal(after.sellingOn, true, 'Selling toggle must be on before publish');
-			console.log(`  sales sellingOn=${after.sellingOn} dashboardEnabled=${after.enabled} line=${after.line}`);
+			assert.equal(after.sellingOn, true, 'Commerce must be on before publish');
+			console.log(`  store sellingOn=${after.sellingOn} line=${after.line}`);
 			await sleep(1500);
 		});
 
-		it('2. [Obsidian] Publish Garden via Publish button', async () => {
+		it('2. [Obsidian] Publish Garden via Studio Publish', async () => {
 			assert.ok(session);
 			await openGardenPublishPanel(session.page);
 			await enableSellingInPanel(session.page);
@@ -262,66 +254,22 @@ describe(
 			await sleep(1500);
 		});
 
-		it('4. [Chromium] Dashboard Sales: contact → Creem → docs offer', async () => {
+		it('4. Commerce API: contact → Creem → docs offer', async () => {
 			assert.ok(projectId);
-			sales = await openDashboardSales({
-				siteBaseUrl: creator.siteBaseUrl,
-				userJwt: creator.token,
-				userId: creator.userId,
-				email: creator.email,
-				projectId,
-				tab: 'overview',
-				headless: chromiumHeadless,
-			});
-
-			// Ensure catalog scope exists (ingest usually creates it on publish; explicit is safer).
 			await createProjectScope(api, creator.token, projectId, { slug: 'docs', name: 'Docs' });
 
-			try {
-				await configureSalesViaDashboardUi(sales, {
-					contactEmail,
-					senderName: `UI04 ${env.runId}`,
-					creemApiKey: creemKey,
-					offerName,
-					offerSummary: 'UI04 full journey docs access',
-					scopeSlug: 'docs',
-				});
-				console.log('  Sales configured via Dashboard UI');
-			} catch (uiErr) {
-				console.warn(
-					'  Dashboard UI failed; API fallback if offer missing:',
-					uiErr instanceof Error ? uiErr.message.slice(0, 200) : uiErr,
-				);
-			}
-
-			const listed = await api<{ connections: ConnectionBody[] }>('GET', '/v1/payment-connections', {
-				token: creator.token,
+			const setup = await setupCommerceLikePlugin(api, creator.token, projectId, {
+				contactEmail,
+				senderName: `UI04 ${env.runId}`,
+				creemApiKey: creemKey,
+				offerName,
+				offerSummary: 'UI04 full journey docs access',
+				scopeSlug: 'docs',
 			});
-			connection = listed.body.connections.find(
-				(c) => c.provider === 'creem' && c.mode === 'test' && c.status === 'active',
-			);
-
-			const productsRes = await api<{ products?: OfferBody[] }>('GET', `/v1/projects/${projectId}/products`, {
-				token: creator.token,
-			});
-			let created = (productsRes.body.products ?? []).find(
-				(o) => o.name === offerName && o.status !== 'archived',
-			);
-			if (!created || !connection) {
-				const setup = await setupCommerceLikePlugin(api, creator.token, projectId, {
-					contactEmail,
-					senderName: `UI04 ${env.runId}`,
-					creemApiKey: creemKey,
-					offerName,
-					offerSummary: 'UI04 full journey docs access',
-					scopeSlug: 'docs',
-				});
-				connection = setup.connection;
-				created = setup.offer;
-			}
+			connection = setup.connection;
 			assert.ok(connection);
-			assert.ok(created);
-			offer = await syncOffer(api, creator.token, projectId, created!.id);
+			assert.ok(setup.offer);
+			offer = await syncOffer(api, creator.token, projectId, setup.offer.id);
 			console.log(`  offer=${offer.id} synced`);
 			await sleep(2000);
 		});

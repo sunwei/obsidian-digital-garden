@@ -5,8 +5,15 @@ import { Notice } from 'obsidian';
 import type FridayPlugin from '../../../main';
 import { brandPathForUi, userBrandPath } from '../../../branding/brand-path';
 import { listVaultImageChoices, vaultImageSrc } from '../../../branding/pick-vault-image';
+import {
+	ensureStoreNavLink,
+	isCommerceEnabled,
+	isStoreNavUrl,
+	isZhLocale
+} from '../../../commerce/commerce-core';
 import { studioT } from '../i18n';
-import { authToken } from './manage-data';
+import { canRemoveBranding } from '../../../settings/domains/domain-view';
+import { authToken, manageOperations, workspacePath } from './manage-data';
 
 export type StudioBranding = {
 	title: string;
@@ -16,6 +23,7 @@ export type StudioBranding = {
 	faviconSrc: string | null;
 	navLinks: NavLinkItem[];
 	images: ImageSearchItem[];
+	showBadge: boolean;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -49,6 +57,28 @@ export function resolveStudioBrandSrc(plugin: FridayPlugin, path: string): strin
 	return vaultImageSrc(plugin.app, rel) || null;
 }
 
+/** Remote branding settings can predate the store; keep the Store link while commerce is on. */
+async function keepStoreNavLink(
+	plugin: FridayPlugin,
+	projectName: string,
+	config: Record<string, unknown>,
+	params: Record<string, unknown>
+): Promise<unknown> {
+	const mgr = plugin.projectServiceManager;
+	const services = asRecord(config.services);
+	if (!mgr || !isCommerceEnabled(config) || !services.mdfriday) return params.navLinks;
+	const current = Array.isArray(params.navLinks) ? params.navLinks : [];
+	const hasStore = current.some((item) => {
+		const row = asRecord(item);
+		return isStoreNavUrl(asString(row.url) || asString(row.href));
+	});
+	if (hasStore) return params.navLinks;
+	const title = isZhLocale(plugin.i18n?.getCurrentLanguage?.()) ? '商店' : 'Store';
+	const next = ensureStoreNavLink(current, title);
+	await mgr.saveConfig(projectName, 'params', { ...params, navLinks: next });
+	return next;
+}
+
 export async function loadStudioBranding(
 	plugin: FridayPlugin,
 	projectName: string
@@ -61,6 +91,7 @@ export async function loadStudioBranding(
 				? await plugin.projectServiceManager.getConfig(projectName)
 				: {};
 	const params = asRecord(config.params);
+	const navLinks = await keepStoreNavLink(plugin, projectName, config, params);
 	const logoPath = brandPathForUi(params.logo);
 	const faviconPath = brandPathForUi(params.favicon);
 	return {
@@ -69,8 +100,9 @@ export async function loadStudioBranding(
 		logoSrc: resolveStudioBrandSrc(plugin, logoPath),
 		faviconPath,
 		faviconSrc: resolveStudioBrandSrc(plugin, faviconPath),
-		navLinks: toNavLinks(params.navLinks),
-		images: listVaultImageChoices(plugin.app)
+		navLinks: toNavLinks(navLinks),
+		images: listVaultImageChoices(plugin.app),
+		showBadge: params.branding !== false
 	};
 }
 
@@ -120,4 +152,33 @@ export async function saveStudioBranding(
 		new Notice(error instanceof Error ? error.message : studioT(plugin, 'branding_save_failed'));
 		return false;
 	}
+}
+
+export async function saveStudioBadge(
+	plugin: FridayPlugin,
+	projectName: string,
+	showBadge: boolean
+): Promise<boolean> {
+	const hide = !showBadge && canRemoveBranding(plugin);
+	const branding = hide ? false : true;
+	const mgr = plugin.projectServiceManager;
+	if (mgr) {
+		const config = await mgr.getConfig(projectName);
+		const params =
+			config.params && typeof config.params === 'object' && !Array.isArray(config.params)
+				? { ...(config.params as Record<string, unknown>) }
+				: {};
+		params.branding = branding;
+		await mgr.saveConfig(projectName, 'params', params);
+	}
+	const ops = manageOperations(plugin);
+	if (!ops) return true;
+	const saved = await ops.saveProjectSettings(workspacePath(plugin), projectName, await authToken(plugin), {
+		paramOverrides: { mdfridayBranding: branding },
+	});
+	if (!saved.ok) {
+		new Notice(studioT(plugin, 'branding_save_failed'));
+		return false;
+	}
+	return true;
 }

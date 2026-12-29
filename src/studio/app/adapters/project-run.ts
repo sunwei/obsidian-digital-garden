@@ -4,6 +4,7 @@ import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import { resolvePublicBaseUrl } from '../../../cloudflare-env';
 import {
+	canonicalPublicSiteUrl,
 	computeCanonicalHost,
 	computeShareBaseUrl
 } from '../../../services/publish-base-url';
@@ -36,8 +37,7 @@ export function toPublicSiteUrl(value: unknown): string {
 		const parsed = new URL(raw.includes('://') ? raw : `https://${raw}`);
 		if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
 		if (!parsed.hostname) return '';
-		if (!parsed.pathname || parsed.pathname === '/') return `${parsed.origin}/`;
-		return parsed.toString();
+		return canonicalPublicSiteUrl(parsed.toString());
 	} catch {
 		return '';
 	}
@@ -225,13 +225,16 @@ export async function runStudioPublish(
 	if (!result.success) {
 		throw new Error(result.error || studioT(plugin, 'domains_publish_failed'));
 	}
-	const url = result.url || result.baseURL || '';
-	if (!url) {
-		const ctx = await loadStudioProjectContext(plugin, projectName);
-		if (ctx.liveUrl) return { url: ctx.liveUrl };
-		throw new Error(studioT(plugin, 'domains_no_live_url'));
-	}
-	return { url };
+	const published = canonicalPublicSiteUrl(result.url || result.baseURL || '');
+	const ctx = await loadStudioProjectContext(plugin, projectName);
+	const shareOrigin = computeCanonicalHost(resolvePublicBaseUrl(plugin.settings));
+	const publishedCustom = Boolean(published && shareOrigin && !sameHost(published, shareOrigin));
+	const ctxCustom = Boolean(ctx.liveUrl && shareOrigin && !sameHost(ctx.liveUrl, shareOrigin));
+	if (ctxCustom) return { url: ctx.liveUrl };
+	if (publishedCustom) return { url: published };
+	if (ctx.liveUrl) return { url: ctx.liveUrl };
+	if (published) return { url: published };
+	throw new Error(studioT(plugin, 'domains_no_live_url'));
 }
 
 export function noticeStudioError(plugin: FridayPlugin, action: string, error: unknown) {

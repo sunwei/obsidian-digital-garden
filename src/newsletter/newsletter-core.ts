@@ -2,7 +2,11 @@
  * Pure newsletter logic for Obsidian Digital Garden (zero Obsidian runtime imports).
  * Unit-tested with `node --test`.
  */
-import type { NewsletterCampaignDetail } from '@mdfriday/core';
+import {
+	formatNewsletterDate,
+	parseNewsletterDate,
+	type NewsletterCampaignDetail,
+} from '@mdfriday/core';
 import type { CatalogEntry } from '../theme/types';
 
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -10,10 +14,13 @@ const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export interface ParsedNewsletterNote {
 	title: string;
 	subject: string;
-	previewText: string;
+	description: string;
+	/** `YYYY-MM-DD`; today when frontmatter has no recognizable date. */
 	date: string;
 	bodyWithoutFrontmatter: string;
 }
+
+export type FrontmatterParser = (yaml: string) => unknown;
 
 export function slugifyNewsletterIssue(raw: string): string {
 	const cleaned = raw
@@ -27,14 +34,21 @@ export function slugifyNewsletterIssue(raw: string): string {
 	return cleaned || `issue-${Date.now().toString(36)}`;
 }
 
+function scalar(value: unknown): string {
+	if (typeof value === 'string') return value.replace(/\s+/g, ' ').trim();
+	if (typeof value === 'number') return String(value);
+	return '';
+}
+
 /**
- * Extracts title/subject/previewText/date from Markdown YAML frontmatter (if present)
- * and falls back cleanly to the first H1 or filename.
+ * Reads title, description, and date from Markdown frontmatter.
+ * The title falls back to the first H1, then the filename.
  */
 export function parseNoteForNewsletter(
 	rawMarkdown: string,
 	fallbackTitle: string,
 	now: Date = new Date(),
+	parseFrontmatter?: FrontmatterParser,
 ): ParsedNewsletterNote {
 	const fallback = fallbackTitle.trim() || 'Untitled issue';
 	let fmRaw = '';
@@ -46,26 +60,23 @@ export function parseNoteForNewsletter(
 		body = rawMarkdown.slice(fmMatch[0].length);
 	}
 
-	const fields = parseSimpleYamlScalars(fmRaw);
+	let fields: Record<string, unknown> = parseSimpleYamlScalars(fmRaw);
+	if (fmRaw && parseFrontmatter) {
+		try {
+			const parsed = parseFrontmatter(fmRaw);
+			if (parsed && typeof parsed === 'object') fields = parsed as Record<string, unknown>;
+		} catch {
+			// Keep the line-based reading of malformed YAML.
+		}
+	}
 	const h1Match = /^#\s+(.+?)\s*$/m.exec(body);
-	const title =
-		fields.title ||
-		(h1Match?.[1]?.trim() ?? '') ||
-		fallback;
-	const subject = fields.subject || title;
-	const previewText =
-		fields.preview_text ||
-		fields.previewText ||
-		fields.description ||
-		fields.subtitle ||
-		extractLeadSentence(body);
-	const date = fields.date || formatIsoDate(now);
+	const title = scalar(fields.title) || (h1Match?.[1]?.trim() ?? '') || fallback;
 
 	return {
 		title,
-		subject,
-		previewText,
-		date,
+		subject: title,
+		description: scalar(fields.description),
+		date: parseNewsletterDate(fields.date) ?? formatNewsletterDate(now),
 		bodyWithoutFrontmatter: body,
 	};
 }
@@ -79,7 +90,7 @@ export function buildNewsletterMarkdownWithFrontmatter(
 ): string {
 	const parsed = parseNoteForNewsletter(rawMarkdown, opts.title);
 	const title = opts.title.trim() || parsed.title;
-	const date = opts.date?.trim() || parsed.date;
+	const date = parseNewsletterDate(opts.date) ?? parsed.date;
 	const subtitle = opts.subtitle?.trim() || '';
 
 	const lines = [
@@ -93,6 +104,42 @@ export function buildNewsletterMarkdownWithFrontmatter(
 	lines.push('---', '');
 
 	return `${lines.join('\n')}${parsed.bodyWithoutFrontmatter.replace(/^\r?\n/, '')}`;
+}
+
+export const NEWSLETTER_DRAFT_FIELDS = [
+	'siteName',
+	'siteUrl',
+	'subject',
+	'description',
+	'authorName',
+	'authorAvatar',
+	'date',
+	'address',
+] as const;
+
+export type NewsletterDraftField = (typeof NEWSLETTER_DRAFT_FIELDS)[number];
+export type NewsletterDraftDefaults = Partial<Record<NewsletterDraftField, string>>;
+
+/** Fields the user changed by hand between two drafts. */
+export function editedNewsletterFields(
+	before: NewsletterDraftDefaults,
+	after: NewsletterDraftDefaults,
+): NewsletterDraftField[] {
+	return NEWSLETTER_DRAFT_FIELDS.filter((key) => (before[key] ?? '') !== (after[key] ?? ''));
+}
+
+/** Applies defaults to every field the user has not edited. */
+export function applyNewsletterDefaults<T extends NewsletterDraftDefaults>(
+	draft: T,
+	defaults: NewsletterDraftDefaults,
+	edited: ReadonlySet<NewsletterDraftField>,
+): T {
+	const next = { ...draft };
+	for (const key of NEWSLETTER_DRAFT_FIELDS) {
+		const value = defaults[key];
+		if (value !== undefined && !edited.has(key)) next[key] = value;
+	}
+	return next;
 }
 
 /**
@@ -123,12 +170,13 @@ export function parseTestEmailsInput(raw: string): { valid: string[]; invalid: s
 /**
  * Selects the default newsletter theme from the catalog (`essay` preferred, else any `newsletter` kind).
  */
-export function pickNewsletterTheme(entries: CatalogEntry[]): CatalogEntry | null {
+export function pickNewsletterTheme(entries: CatalogEntry[], preferredSlug?: string): CatalogEntry | null {
 	const newsletterEntries = entries.filter(
 		(e) => Array.isArray(e.kinds) && e.kinds.includes('newsletter'),
 	);
 	if (newsletterEntries.length === 0) return null;
 	return (
+		(preferredSlug ? newsletterEntries.find((e) => e.slug === preferredSlug) : undefined) ??
 		newsletterEntries.find((e) => e.slug === 'essay' || e.family === 'essay') ??
 		newsletterEntries[0] ??
 		null
@@ -160,7 +208,7 @@ export function computeCampaignRates(detail: NewsletterCampaignDetail): Campaign
 function parseSimpleYamlScalars(fm: string): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const line of fm.split(/\r?\n/)) {
-		const m = /^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/.exec(line.trim());
+		const m = /^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/.exec(line);
 		if (!m) continue;
 		const key = m[1] ?? '';
 		let val = (m[2] ?? '').trim();
@@ -173,30 +221,6 @@ function parseSimpleYamlScalars(fm: string): Record<string, string> {
 		if (key && val) out[key] = val;
 	}
 	return out;
-}
-
-function extractLeadSentence(body: string): string {
-	for (const line of body.split(/\r?\n/)) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-		if (trimmed.startsWith('#') || trimmed.startsWith('!') || trimmed.startsWith('>')) continue;
-		const clean = trimmed
-			.replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-			.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-			.replace(/[*_`~]/g, '')
-			.trim();
-		if (clean.length >= 8) {
-			return clean.slice(0, 140);
-		}
-	}
-	return '';
-}
-
-function formatIsoDate(d: Date): string {
-	const y = d.getFullYear();
-	const m = String(d.getMonth() + 1).padStart(2, '0');
-	const day = String(d.getDate()).padStart(2, '0');
-	return `${y}-${m}-${day}`;
 }
 
 function yamlQuote(value: string): string {
