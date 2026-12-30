@@ -3,7 +3,8 @@
  * Sync Garden build artifacts into tests/smoke-vault for real Obsidian smoke.
  *
  * - main.js / styles.css → relative symlinks to repo root (after staging build)
- * - manifest.json → file copy (small; safe to track in git)
+ * - manifest.json → file copy
+ * - community-plugins.json → enables only this plugin
  *
  * Usage: npm run build:smoke   # staging build + this script
  *    or: npm run sync:smoke-vault  # after an existing root build
@@ -58,6 +59,12 @@ for (const name of ['main.js', 'styles.css']) {
 	rmIfPresent(dest)
 	fs.copyFileSync(src, dest)
 	results.push('copy manifest.json')
+
+	// tests/smoke-vault/.obsidian/ is gitignored, so a fresh checkout has no enabled-plugins list.
+	const { id } = JSON.parse(fs.readFileSync(src, 'utf8'))
+	const community = path.join(pluginDir, '..', '..', 'community-plugins.json')
+	fs.writeFileSync(community, `${JSON.stringify([id], null, 2)}\n`)
+	results.push(`write community-plugins.json → [${id}]`)
 }
 
 console.log('✓ Smoke vault plugin synced:')
