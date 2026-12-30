@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-digital-garden",
-	"version": "26.12.2",
+	"version": "26.12.10",
 	"description": "MDFriday Digital Garden — publish a folder as a wiki or digital garden site. Desktop.",
 	"main": "main.js",
 	"type": "module",
@@ -80,8 +80,8 @@
 		"vite": "^6.3.5"
 	},
 	"dependencies": {
-		"@mdfriday/core": "^26.12.5",
-		"@mdfriday/ui": "^26.12.1",
+		"@mdfriday/core": "^26.12.6",
+		"@mdfriday/ui": "^26.12.2",
 		"jszip": "^3.10.1"
 	}
 }
