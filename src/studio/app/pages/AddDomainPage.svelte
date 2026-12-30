@@ -3,7 +3,8 @@
 		AddDomainFlow,
 		type AddDomainChoice,
 		type AddDomainResult,
-		type AddDomainStage
+		type AddDomainStage,
+		type AddDomainStepOutcome
 	} from '@mdfriday/ui/add-domain-flow';
 	import {
 		automaticPhasesFor,
@@ -95,8 +96,11 @@
 		}
 	}
 
-	async function onRegisterDomain(host: string, next: AddDomainChoice) {
-		if (!plugin) return;
+	async function onRegisterDomain(host: string, next: AddDomainChoice): Promise<AddDomainStepOutcome> {
+		if (!plugin) {
+			error = t('add_domain_register_failed');
+			return false;
+		}
 		busy = true;
 		error = '';
 		choice = next;
@@ -116,34 +120,50 @@
 			const records = await registerStudioDomain(plugin, host, next);
 			ownershipRecords = records.ownership;
 			sslRecords = records.ssl;
+			return records.skipToReady ? 'ready' : true;
 		} catch (err) {
 			error = err instanceof Error ? err.message : t('add_domain_register_failed');
+			return false;
 		} finally {
 			busy = false;
 		}
 	}
 
-	async function onVerifyOwnership() {
-		if (!plugin) return;
+	async function onVerifyOwnership(): Promise<AddDomainStepOutcome> {
+		if (!plugin) return false;
 		busy = true;
 		error = '';
 		try {
-			await verifyStudioOwnership(plugin);
+			const result = await verifyStudioOwnership(plugin);
+			if (result.records.length > 0) ownershipRecords = result.records;
+			if (result.error) {
+				error = result.error;
+				return false;
+			}
+			if (result.ready) return 'ready';
+			sslRecords = result.ssl;
+			return true;
 		} catch (err) {
 			error = err instanceof Error ? err.message : t('add_domain_ownership_failed');
+			return false;
 		} finally {
 			busy = false;
 		}
 	}
 
-	async function onIssueCertificate() {
-		if (!plugin) return;
+	async function onIssueCertificate(): Promise<AddDomainStepOutcome> {
+		if (!plugin) return false;
 		busy = true;
 		error = '';
 		try {
-			await issueStudioCertificate(plugin);
+			const result = await issueStudioCertificate(plugin);
+			if (result.ready) return 'ready';
+			if (result.ssl.length > 0) sslRecords = result.ssl;
+			error = result.error || t('add_domain_cert_failed');
+			return false;
 		} catch (err) {
 			error = err instanceof Error ? err.message : t('add_domain_cert_failed');
+			return false;
 		} finally {
 			busy = false;
 		}

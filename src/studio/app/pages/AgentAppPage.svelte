@@ -26,6 +26,7 @@
 	import type { ManageHubCardId } from '@mdfriday/ui/manage-hub';
 	import type { StudioAppItem } from '../adapters/projects';
 	import { studioT } from '../i18n';
+	import PlanBanner from '../PlanBanner.svelte';
 	import { deployPreviewPanelCopy, workspaceSplitCopy } from '../copy';
 	import {
 		beginStudioPreviewSession,
@@ -64,7 +65,8 @@
 		onSelectProject: (id: string) => void;
 		onLogin: () => void;
 		onLogout: () => void;
-		onUpgrade: () => void;
+		onUpgrade: (plan?: 'personal' | 'pro') => void;
+		accountTick?: number;
 		onUserSettings: () => void;
 		onBilling?: () => void;
 		profileItems?: import('@mdfriday/ui/profile-menu').ProfileMenuItemSpec[];
@@ -93,6 +95,7 @@
 		onLogin,
 		onLogout,
 		onUpgrade,
+		accountTick = 0,
 		onUserSettings,
 		onBilling,
 		profileItems,
@@ -390,7 +393,7 @@
 					progress = pct;
 					progressMessage = message || '';
 				});
-				if (id !== appId) return;
+				if (id !== appId || result.cancelled) return;
 				const ctx = await loadStudioProjectContext(plugin, name);
 				liveUrl = result.url || ctx.liveUrl;
 				panelSource = 'live';
@@ -424,7 +427,7 @@
 		onBrandClick={onBack}
 		onLogin={onLogin}
 		onLogout={onLogout}
-		onUpgrade={onUpgrade}
+		onUpgrade={() => onUpgrade()}
 		onUserSettings={onUserSettings}
 		{onBilling}
 		{profileItems}
@@ -473,6 +476,20 @@
 			/>
 		{/snippet}
 	</StudioTopbar>
+
+	<PlanBanner
+		{plugin}
+		{i18nTick}
+		{accountTick}
+		signedIn={authStatus === 'authenticated'}
+		hasPublished={apps.some((item) => item.published)}
+		area={manageOpen && (managePage === 'forms' || managePage === 'resources' || managePage === 'access' || managePage === 'store')
+			? managePage
+			: null}
+		{onLogin}
+		{onUpgrade}
+		onBilling={() => onBilling?.()}
+	/>
 
 	<WorkspaceSplit
 		bind:collapsed={activitiesCollapsed}

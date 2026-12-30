@@ -16,6 +16,7 @@
 		loadCreateProductOptions,
 		localizePublishPhases,
 		runPublishProduct,
+		savedPaymentCredential as readSavedPaymentCredential,
 		verifyPaymentCredential
 	} from '../adapters/create-product';
 
@@ -87,6 +88,8 @@
 		verifyingPayment = true;
 		try {
 			paymentConnection = await verifyPaymentCredential(plugin, input);
+			savedPaymentCredential = readSavedPaymentCredential(plugin, input.credential.label.trim());
+			return savedPaymentCredential;
 		} catch (err) {
 			const message = err instanceof Error ? err.message : t('store_verify_failed');
 			error = message;

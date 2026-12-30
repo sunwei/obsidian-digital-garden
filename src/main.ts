@@ -1,4 +1,5 @@
 import {FileSystemAdapter, MarkdownView, Menu, Notice, Platform, Plugin, requestUrl, TAbstractFile, TFile, TFolder} from 'obsidian';
+import { isNewTrial, type PlanStatus } from './services/plan-status';
 import * as path from 'path';
 import {I18nService} from "./i18n";
 import {FridaySettingTab, OBSIDIAN_PROTOCOL_ACTION, OBSIDIAN_PROTOCOL_PLUGIN} from "./setting";
@@ -115,6 +116,9 @@ interface FridaySettings {
 	mdfQuotaFeatures: string[] | null;
 	/** Cached email from GET /v1/account (Google / Personal), display only */
 	mdfAccountEmail: string | null;
+	/** Cached account id, trial, and subscription state from GET /v1/account */
+	mdfPlanStatus: PlanStatus | null;
+	mdfPlanNoticeDismissed: string | null;
 	/**
 	 * Studio Log out keeps the device MDF Key and marks the account session signed out.
 	 * Login / claim clears this flag. The Key itself stays on disk.
@@ -182,6 +186,8 @@ const DEFAULT_SETTINGS: FridaySettings = {
 	mdfQuotaMaxCustomDomains: null,
 	mdfQuotaFeatures: null,
 	mdfAccountEmail: null,
+	mdfPlanStatus: null,
+	mdfPlanNoticeDismissed: null,
 	mdfAccountSignedOut: false,
 	hasPublishedOnce: false,
 	pathConfigs: {},
@@ -301,14 +307,23 @@ export default class FridayPlugin extends Plugin {
 				const mgr = this.projectServiceManager;
 				if (mgr) {
 					const r = await mgr.refreshCloudflareAccount();
-					const planLabel = r.plan || this.settings.mdfKeyPlan || '—';
+					const plan = r.plan || this.settings.mdfKeyPlan || '—';
+					const status = this.settings.mdfPlanStatus;
+					const planLabel = status?.trialActive
+						? this.i18n.t('studio.billing_trial')
+						: plan.charAt(0).toUpperCase() + plan.slice(1);
+					const welcome = r.success && event !== 'upgrade' && isNewTrial(status) && !!status?.trialEndsAt;
 					new Notice(
-						r.success
-							? this.i18n?.t?.('ui.claim_refresh_ok')?.replace('{{plan}}', planLabel) ||
-									`Signed in — plan: ${planLabel}`
-							: this.i18n?.t?.('ui.claim_refresh_fail')?.replace('{{error}}', r.error || '') ||
-									`Account refresh failed: ${r.error}`,
-						5000,
+						welcome
+							? this.i18n.t('studio.plan_notice_welcome', {
+									date: new Date(status?.trialEndsAt ?? 0).toLocaleDateString(),
+								})
+							: r.success
+								? this.i18n?.t?.('ui.claim_refresh_ok')?.replace('{{plan}}', planLabel) ||
+										`Signed in — plan: ${planLabel}`
+								: this.i18n?.t?.('ui.claim_refresh_fail')?.replace('{{error}}', r.error || '') ||
+										`Account refresh failed: ${r.error}`,
+						welcome ? 10000 : 5000,
 					);
 					const openBilling =
 						event === 'upgrade' || params.return === 'billing';
@@ -1072,6 +1087,9 @@ export default class FridayPlugin extends Plugin {
 			if (key) q.set('key', key);
 		} else {
 			q.set('claimed', '1');
+			// Lets the website refuse to charge a different account signed in to the browser.
+			const accountId = this.settings.mdfPlanStatus?.userId;
+			if (accountId) q.set('account', accountId);
 		}
 		if (purpose === 'upgrade') {
 			q.set('return', opts?.returnTo || 'billing');
@@ -1229,6 +1247,7 @@ export default class FridayPlugin extends Plugin {
 		this.settings.mdfQuotaMaxCustomDomains = null;
 		this.settings.mdfQuotaFeatures = null;
 		this.settings.mdfAccountEmail = null;
+		this.settings.mdfPlanStatus = null;
 		this.settings.mdfAccountSignedOut = false;
 		this.foundryPublishService?.setKey?.('', 'guest');
 		this.cloudflareSession?.clear();

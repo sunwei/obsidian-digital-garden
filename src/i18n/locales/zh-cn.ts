@@ -7,8 +7,8 @@ import { studioZhCn } from "./studio-zh-cn.ts";
 
 export const zhCn = {
 	ui: {
-		access_guest_hint: "登录免费 MDFriday 账号后可使用访问密钥",
-		adv_sales_guest_hint: "登录免费 MDFriday 账号后可启用商店",
+		access_guest_hint: "登录后可使用访问密钥。首次登录含 30 天 Pro 试用。",
+		adv_sales_guest_hint: "登录后可启用商店。商店需要 Pro，首次登录含 30 天试用。",
 		profile_heading: "个人资料",
 		profile_desc: "公开显示的名称、头像与社交链接。保存在本设备，发布时写入站点。",
 		profile_empty: "尚未设置。点管理添加名称、头像与社交链接。",
@@ -33,8 +33,8 @@ export const zhCn = {
 		brand_pick_empty: "库里没有图片",
 		brand_pick_no_match: "没有符合的图片",
 		brand_reserved_name: "请把图片放在文件夹里。库根目录的 favicon.svg 是主题默认图标。",
-		subscribe_guest_hint: "登录免费 MDFriday 账号即可收集订阅者",
-		subscribe_plan_required: "订阅表单需要免费 MDFriday 账号，本次发布已关闭表单。",
+		subscribe_guest_hint: "登录后可收集订阅者。首次登录含 30 天 Pro 试用。",
+		subscribe_plan_required: "订阅表单需要 Personal 或 Pro，本次发布已关闭表单。",
 		subscribe_sync_failed: "未能更新 MDFriday 上的订阅设置，下次发布时会自动重试。",
 		account_history_personal_only: "历史回滚需 Personal",
 		history_no_url: "这个项目还没有公开地址。",

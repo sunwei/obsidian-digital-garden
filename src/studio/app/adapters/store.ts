@@ -10,7 +10,7 @@ import { studioT } from '../i18n';
 import { moneyLabel } from './studio-api';
 import { listProductCoverImages } from './create-product';
 import { authToken, manageOperations, workspacePath } from './manage-data';
-import { storeProductCard, storeProductDetail } from './manage-store';
+import { saveStoreProductEdit, storeProductCard, storeProductDetail } from './manage-store';
 
 export type StorePageData = StoreOverview & {
 	resources: ProductResourceChoice[];
@@ -94,18 +94,5 @@ export async function saveStoreProductDetail(
 	plugin: FridayPlugin,
 	next: StoreProductDetail
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-	const ops = manageOperations(plugin);
-	if (!ops) return { ok: false, message: studioT(plugin, 'store_not_found') };
-	const result = await ops.saveStoreProduct(workspacePath(plugin), await authToken(plugin), {
-		id: next.id,
-		name: next.name,
-		description: next.description,
-		resourceIds: next.resourceIds,
-		amount: next.amount,
-		currency: next.currency,
-		imageUrl: next.imagePath || (next.imageUrl && /^https?:\/\//i.test(next.imageUrl) ? next.imageUrl : '')
-	});
-	if (result.ok) return { ok: true };
-	if (result.code === 'need_name') return { ok: false, message: studioT(plugin, 'store_need_name') };
-	return { ok: false, message: studioT(plugin, 'store_not_found') };
+	return saveStoreProductEdit(plugin, next);
 }

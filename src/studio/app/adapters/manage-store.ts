@@ -4,7 +4,7 @@ import type {
 	StoreProductDetail
 } from '@mdfriday/ui/store-shared';
 import type { ManageStoreProductItem } from '@mdfriday/ui/manage-store';
-import type { WorkspaceStoreProduct } from '@mdfriday/core';
+import type { ManageOperationResult, WorkspaceStoreProduct } from '@mdfriday/core';
 import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import {
@@ -17,6 +17,12 @@ import {
 import { loadStudioProjectResourceChoices } from './resources';
 import { authToken, manageOperations, workspacePath } from './manage-data';
 import { moneyLabel } from './studio-api';
+
+function priceLabel(product: WorkspaceStoreProduct, plugin: FridayPlugin): string {
+	const price = moneyLabel(product.amountMinor, product.currency);
+	if (product.billing !== 'recurring') return price;
+	return studioT(plugin, product.interval === 'year' ? 'store_price_per_year' : 'store_price_per_month', { price });
+}
 
 export function storeProductCard(
 	product: WorkspaceStoreProduct,
@@ -31,7 +37,7 @@ export function storeProductCard(
 		collectionLabel: product.projectName,
 		resourceCount: product.resourceIds.length,
 		kind: product.billing === 'recurring' ? 'subscription' : 'digital',
-		priceLabel: moneyLabel(product.amountMinor, product.currency),
+		priceLabel: priceLabel(product, plugin),
 		salesLabel: '',
 		imageUrl: product.imageUrl ? coverPreviewSrc(product.imageUrl, plugin) || undefined : undefined,
 		coverTone: index % 6
@@ -48,12 +54,12 @@ export function storeProductDetail(product: WorkspaceStoreProduct, plugin: Frida
 		imagePath: localImage ? storedImage.replace(/^\/+/, '') : '',
 		imageUrl: storedImage ? coverPreviewSrc(storedImage, plugin) || undefined : undefined,
 		billing: product.amountMinor === 0 ? 'free' : product.billing === 'recurring' ? 'recurring' : 'one_time',
-		interval: 'month',
+		interval: product.interval === 'year' ? 'year' : 'month',
 		amount: (product.amountMinor / 100).toFixed(2),
 		currency: product.currency === 'EUR' ? 'EUR' : 'USD',
 		resourceIds: [...product.resourceIds],
 		grantAll: false,
-		priceLabel: moneyLabel(product.amountMinor, product.currency),
+		priceLabel: priceLabel(product, plugin),
 		salesLabel: '0',
 		listings: product.sync
 			? [
@@ -132,27 +138,53 @@ export async function getStudioStoreProduct(
 	return product ? storeProductDetail(product, plugin) : null;
 }
 
-export async function saveStudioStoreProduct(
+/** Validate an edit, then save it to the backend and the payment provider. */
+export async function saveStoreProductEdit(
 	plugin: FridayPlugin,
-	projectName: string,
-	next: StoreProductDetail
+	next: StoreProductDetail,
+	projectName?: string
 ): Promise<{ ok: true } | { ok: false; message: string }> {
 	const ops = manageOperations(plugin);
 	if (!ops) return { ok: false, message: studioT(plugin, 'store_not_found') };
-	const result = await ops.saveProduct(workspacePath(plugin), projectName, await authToken(plugin), {
+	const major = Number(next.amount);
+	if (next.billing !== 'free' && (!Number.isFinite(major) || major < 1)) {
+		return { ok: false, message: studioT(plugin, 'store_need_price') };
+	}
+	const input = {
 		id: next.id,
 		name: next.name,
 		description: next.description,
 		resourceIds: next.resourceIds,
-		amount: next.amount,
+		grantAll: next.grantAll,
+		amount: next.billing === 'free' ? '0' : next.amount,
 		currency: next.currency,
-		imageUrl: next.imagePath || (next.imageUrl && /^https?:\/\//i.test(next.imageUrl) ? next.imageUrl : '')
-	});
+		billing: next.billing,
+		interval: next.interval,
+		imageUrl: next.imagePath || (next.imageUrl && /^https?:\/\//i.test(next.imageUrl) ? next.imageUrl : ''),
+		payment: {
+			apiKey: plugin.settings.paymentApiKey || '',
+			mode: plugin.settings.paymentMode === 'live' ? 'live' : 'test',
+			connectionId: plugin.settings.paymentConnectionId || ''
+		}
+	};
+	const token = await authToken(plugin);
+	const result: ManageOperationResult = projectName
+		? await ops.saveProduct(workspacePath(plugin), projectName, token, input)
+		: await ops.saveStoreProduct(workspacePath(plugin), token, input);
 	if (result.ok) return { ok: true };
 	if (result.code === 'need_name') return { ok: false, message: studioT(plugin, 'store_need_name') };
-	return { ok: false, message: studioT(plugin, 'store_not_found') };
+	if (result.code === 'need_resources') return { ok: false, message: studioT(plugin, 'store_need_resources') };
+	if (result.code === 'need_provider') return { ok: false, message: studioT(plugin, 'store_need_provider') };
+	if (result.code === 'sync_failed') return { ok: false, message: result.message || studioT(plugin, 'store_edit_sync_failed') };
+	if (result.status === 404 || !result.status) return { ok: false, message: studioT(plugin, 'store_not_found') };
+	return { ok: false, message: result.message || studioT(plugin, 'store_save_failed') };
 }
 
+export function saveStudioStoreProduct(plugin: FridayPlugin, projectName: string, next: StoreProductDetail) {
+	return saveStoreProductEdit(plugin, next, projectName);
+}
+
+export { savedPaymentCredential } from './create-product';
 export { saveProductDraft, verifyPaymentCredential, coverPreviewSrc };
 
 export async function publishStudioStoreProduct(

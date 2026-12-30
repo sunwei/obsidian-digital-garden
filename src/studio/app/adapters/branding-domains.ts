@@ -13,6 +13,9 @@ import {
 } from '../../../settings/domains/domain-view';
 import { confirmMoveDomain } from '../../../settings/domains/move-domain-modal';
 import { studioT } from '../i18n';
+import { saveShareSelection } from '../../../services/domain-fallback';
+import { shareHostingPlan } from '../../../services/publish-base-url';
+import { resolvePublicBaseUrl } from '../../../cloudflare-env';
 
 export type StudioBrandingDomain = {
 	id: string;
@@ -41,7 +44,50 @@ export type StudioBrandingDomains = {
 	pendingPublish: boolean;
 	needsRepublish: boolean;
 	domains: StudioBrandingDomain[];
+	/** Set when the plan lost custom domains while this site still had one selected. */
+	fallback?: { message: string; shareUrl: string };
 };
+
+async function loadDomainFallback(
+	plugin: FridayPlugin,
+	projectName: string,
+	cachedOnly: boolean,
+): Promise<StudioBrandingDomains['fallback']> {
+	const ops = manageOperations(plugin);
+	if (!ops || plugin.settings.mdfKeyKind !== 'user') return undefined;
+	try {
+		const token = await authToken(plugin);
+		const data = cachedOnly
+			? await ops.readCachedBrandingDomains(workspacePath(plugin), projectName, token)
+			: await ops.getBrandingDomains(workspacePath(plugin), projectName, token);
+		if (!data || data.selection.isShare) return undefined;
+		const hosts = data.domains
+			.filter((domain) => data.selection.domainIds.includes(domain.id))
+			.map((domain) => domain.hostname);
+		if (hosts.length === 0) return undefined;
+		const binding = await plugin.foundryPublishService?.getCloudflareBinding({
+			workspacePath: plugin.absWorkspacePath,
+			projectName,
+		});
+		return {
+			message: studioT(plugin, 'domain_fallback_message', { host: hosts.join(', ') }),
+			shareUrl: binding?.siteId
+				? shareHostingPlan(resolvePublicBaseUrl(plugin.settings), binding.siteId).publicUrl
+				: '',
+		};
+	} catch (error) {
+		console.warn('[studio] Could not load the unavailable custom domain', error);
+		return undefined;
+	}
+}
+
+/** Switch a site whose plan lost custom domains to the default share link. */
+export async function selectStudioShareFallback(plugin: FridayPlugin, projectName: string): Promise<boolean> {
+	const token = await authToken(plugin);
+	if (token && (await saveShareSelection(plugin, projectName, token))) return true;
+	new Notice(studioT(plugin, 'branding_domain_save_failed'));
+	return false;
+}
 
 function statusLabel(plugin: FridayPlugin, domain: ManageDomainItem): string {
 	if (domain.certStatus === 'failed') return studioT(plugin, 'domains_status_failed');
@@ -89,15 +135,17 @@ export async function loadStudioBrandingDomains(
 ): Promise<StudioBrandingDomains> {
 	const allowed = canUseCustomDomains(plugin);
 	if (!allowed) {
+		const fallback = await loadDomainFallback(plugin, projectName, options.cachedOnly === true);
 		return {
 			allowed: false,
 			lockedHint: studioT(plugin, 'branding_domain_locked'),
 			loading: false,
 			error: '',
-			shareSelected: true,
+			shareSelected: !fallback,
 			pendingPublish: false,
 			needsRepublish: false,
 			domains: [],
+			...(fallback ? { fallback } : {}),
 		};
 	}
 

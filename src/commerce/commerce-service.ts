@@ -533,7 +533,7 @@ async function fetchStoreProducts(
 						{
 							id: productId,
 							billing: String(price.billing ?? 'one_time'),
-							interval: null,
+							interval: price.interval === 'month' || price.interval === 'year' ? price.interval : null,
 							amountMinor: typeof price.amountMinor === 'number' ? price.amountMinor : 0,
 							currency: typeof price.currency === 'string' ? price.currency : 'USD',
 						},

@@ -29,7 +29,8 @@
 	import { captureStudioSitePreview } from './adapters/capture-site-preview';
 	import { listStudioDomains } from './adapters/domains';
 	import { studioT } from './i18n';
-	import { startBillingCheckout } from './adapters/billing';
+	import PlanBanner from './PlanBanner.svelte';
+	import { requiredPlan, type GatedArea } from '../../services/plan-status';
 	import { studioApi } from './adapters/studio-api';
 	import type { ProfileMenuGroupSpec } from '@mdfriday/ui/profile-menu';
 
@@ -52,6 +53,9 @@
 	let nav = $state<StudioTopbarNav>('apps');
 	let billingOpen = $state(false);
 	let billingRefresh = $state(0);
+	let billingAddon = $state(false);
+	let accountTick = $state(0);
+	let lastAccountCheck = Date.now();
 	let pendingBillingReturn = $state(false);
 	let domainSlots = $state({ used: 0, max: 0 });
 	let domainsView = $state<DomainsView>('list');
@@ -128,7 +132,42 @@
 		);
 	}
 
+	const gatedArea = $derived.by((): GatedArea | null => {
+		if (billingOpen) return null;
+		if (nav === 'domains') return domainsView === 'list' ? 'domains' : null;
+		if (nav === 'audience' || nav === 'campaigns' || nav === 'store' || nav === 'access') return nav;
+		return null;
+	});
+
+	/** Run a create action, or send the user to sign in / upgrade first. */
+	function gated(area: GatedArea, run: () => void) {
+		if (authStatus !== 'authenticated') {
+			void handleLogin();
+			return;
+		}
+		const needed = requiredPlan(area, plugin.settings.mdfKeyPlan, plugin.settings.mdfQuotaFeatures);
+		if (needed) void handleUpgrade(needed);
+		else run();
+	}
+
+	async function recheckAccount(force = false) {
+		const mgr = plugin.projectServiceManager;
+		if (!mgr || !plugin.settings.mdfKey || plugin.settings.mdfAccountSignedOut) return;
+		const status = plugin.settings.mdfPlanStatus;
+		const expired = !!status?.trialActive && !!status.trialEndsAt && status.trialEndsAt <= Date.now();
+		if (!force && !expired && Date.now() - lastAccountCheck < 10 * 60_000) return;
+		lastAccountCheck = Date.now();
+		const before = plugin.settings.mdfKeyPlan;
+		await mgr.refreshCloudflareAccount();
+		syncAuthFromPlugin();
+		if (before !== plugin.settings.mdfKeyPlan) {
+			billingRefresh += 1;
+			await refreshCurrentPage();
+		}
+	}
+
 	function syncAuthFromPlugin() {
+		accountTick += 1;
 		const signedIn = Boolean(
 			plugin.settings.mdfKey &&
 				plugin.settings.mdfKeyKind === 'user' &&
@@ -276,6 +315,9 @@
 			i18nTick += 1;
 			syncAuthFromPlugin();
 		});
+		const onFocus = () => void recheckAccount();
+		window.addEventListener('focus', onFocus);
+		const accountTimer = setInterval(onFocus, 5 * 60_000);
 		nav = 'apps';
 		activeAppId = null;
 		void (async () => {
@@ -289,6 +331,8 @@
 		})();
 		return () => {
 			stopClaimPoll();
+			window.removeEventListener('focus', onFocus);
+			clearInterval(accountTimer);
 			plugin.app.workspace.offref(langRef);
 			if (plugin.studioComponent) {
 				plugin.studioComponent = undefined;
@@ -306,6 +350,7 @@
 		autoPreviewId = null;
 		billingOpen = false;
 		nav = key;
+		void recheckAccount();
 		if (key !== 'domains') domainsView = 'list';
 		if (key !== 'audience') audienceView = { name: 'list' };
 		if (key !== 'campaigns') campaignsView = { name: 'list' };
@@ -375,6 +420,7 @@
 	}
 
 	function openBilling() {
+		billingAddon = false;
 		activeAppId = null;
 		autoPreviewId = null;
 		billingOpen = true;
@@ -399,10 +445,10 @@
 		];
 	});
 
-	async function addDomainSlot() {
-		const result = await startBillingCheckout(plugin, { kind: 'domain', interval: 'year' });
-		if (result.checkoutUrl) window.open(result.checkoutUrl, '_blank', 'noreferrer');
-		else await refreshDomains();
+	/** The billing page shows the price and billing period before checkout. */
+	function addDomainSlot() {
+		openBilling();
+		billingAddon = true;
 	}
 
 	async function handleLogout() {
@@ -447,7 +493,8 @@
 			onProjectDeleted={projectDeleted}
 			onLogin={() => void handleLogin()}
 			onLogout={() => void handleLogout()}
-			onUpgrade={() => void handleUpgrade()}
+			onUpgrade={(plan) => void handleUpgrade(plan)}
+			{accountTick}
 			onUserSettings={() => plugin.openSettingsTab()}
 			onBilling={openBilling}
 			profileGroups={signedInProfileGroups}
@@ -475,6 +522,19 @@
 			profileGroups={signedInProfileGroups}
 		/>
 
+		<PlanBanner
+			{plugin}
+			{i18nTick}
+			{accountTick}
+			signedIn={authStatus === 'authenticated'}
+			hasPublished={apps.some((item) => item.published)}
+			area={gatedArea}
+			quiet={billingOpen}
+			onLogin={() => void handleLogin()}
+			onUpgrade={(plan) => void handleUpgrade(plan)}
+			onBilling={openBilling}
+		/>
+
 		<main class="studio-main">
 			{#if billingOpen}
 				<UsageBillingPage
@@ -482,7 +542,9 @@
 					{i18nTick}
 					signedIn={authStatus === 'authenticated'}
 					refreshToken={billingRefresh}
+					startWithAddon={billingAddon}
 					onUpgrade={(plan) => void handleUpgrade(plan)}
+					onChanged={() => void recheckAccount(true).then(() => refreshDomains())}
 				/>
 			{:else if nav === 'apps'}
 				<AppsHomePage
@@ -511,10 +573,10 @@
 					{domains}
 					usedSlots={domainSlots.used}
 					maxSlots={domainSlots.max}
-					canAddSlot={authStatus === 'authenticated' && domainSlots.max >= 0 && (plugin.settings.mdfKeyPlan === 'personal' || plugin.settings.mdfKeyPlan === 'pro')}
-					onAddSlot={() => void addDomainSlot()}
+					canAddSlot={authStatus === 'authenticated' && accountTick >= 0 && !requiredPlan('domains', plugin.settings.mdfKeyPlan, plugin.settings.mdfQuotaFeatures)}
+					onAddSlot={addDomainSlot}
 					loading={domainsLoading || !domainsLoaded}
-					onAdd={openAddDomain}
+					onAdd={() => gated('domains', openAddDomain)}
 					onSelect={(domain) => stub('open-domain', domain.name)}
 				/>
 			{:else if nav === 'audience' && audienceView.name === 'person'}
@@ -543,7 +605,7 @@
 				<CampaignsHomePage
 					{plugin}
 					{i18nTick}
-					onNew={() => (campaignsView = { name: 'compose' })}
+					onNew={() => gated('campaigns', () => (campaignsView = { name: 'compose' }))}
 					onSelect={(campaign) => stub('open-campaign', campaign.id)}
 				/>
 			{:else if nav === 'store' && storeView.name === 'create'}
@@ -554,7 +616,7 @@
 					onPublished={(productId) => stub('product-published', productId)}
 				/>
 			{:else if nav === 'store'}
-				<StoreHomePage {plugin} {i18nTick} onNew={() => (storeView = { name: 'create' })} />
+				<StoreHomePage {plugin} {i18nTick} onNew={() => gated('store', () => (storeView = { name: 'create' }))} />
 			{:else if nav === 'access' && accessView.name === 'grant'}
 				<GrantAccessPage
 					{plugin}
@@ -566,7 +628,7 @@
 				<AccessHomePage
 					{plugin}
 					{i18nTick}
-					onGrantAccess={() => (accessView = { name: 'grant' })}
+					onGrantAccess={() => gated('access', () => (accessView = { name: 'grant' }))}
 				/>
 			{:else if isBusinessNav(nav)}
 				<section class="studio-placeholder" aria-label={t(`nav_${nav}`)}>

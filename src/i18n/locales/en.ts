@@ -7,8 +7,8 @@ import { studioEn } from "./studio-en.ts";
 
 export const en = {
 	ui: {
-		access_guest_hint: "Sign in with a free MDFriday account to use access keys",
-		adv_sales_guest_hint: "Sign in with a free MDFriday account to enable the store",
+		access_guest_hint: "Sign in to use access keys. Your first sign-in includes a 30-day Pro trial.",
+		adv_sales_guest_hint: "Sign in to enable the store. The store needs Pro, and your first sign-in includes a 30-day trial.",
 		profile_heading: "Profile",
 		profile_desc: "Your public name, avatar, and socials. Saved on this device and stamped into the site when you publish.",
 		profile_empty: "Not set yet. Manage to add your name, avatar, and socials.",
@@ -33,8 +33,8 @@ export const en = {
 		brand_pick_empty: "No images in the vault",
 		brand_pick_no_match: "No images match that search",
 		brand_reserved_name: "Put the image in a folder. favicon.svg at the vault root is the theme default.",
-		subscribe_guest_hint: "Sign in with a free MDFriday account to collect subscribers",
-		subscribe_plan_required: "Subscribe form needs a free MDFriday account. The form was turned off for this publish.",
+		subscribe_guest_hint: "Sign in to collect subscribers. Your first sign-in includes a 30-day Pro trial.",
+		subscribe_plan_required: "The subscribe form needs Personal or Pro. The form was turned off for this publish.",
 		subscribe_sync_failed: "Couldn't update the subscribe setting on MDFriday. It will retry on the next publish.",
 		account_history_personal_only: "Rollback requires Personal",
 		history_no_url: "No public URL for this project yet.",

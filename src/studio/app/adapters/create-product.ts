@@ -38,11 +38,11 @@ async function currentProjectName(plugin: FridayPlugin): Promise<string | null> 
 	return projects[0]?.name ?? null;
 }
 
-function savedPaymentCredential(plugin: FridayPlugin): PaymentCredentialDraft | null {
+export function savedPaymentCredential(plugin: FridayPlugin, label = ''): PaymentCredentialDraft | null {
 	const apiKey = plugin.settings.paymentApiKey?.trim() ?? '';
 	if (!apiKey) return null;
 	return {
-		label: '',
+		label,
 		values: {
 			mode: plugin.settings.paymentMode === 'live' ? 'live' : 'test',
 			apiKey,
@@ -51,19 +51,29 @@ function savedPaymentCredential(plugin: FridayPlugin): PaymentCredentialDraft | 
 	};
 }
 
-async function loadPaymentSummary(plugin: FridayPlugin): Promise<PaymentConnectionSummary | null> {
+function paymentSummary(plugin: FridayPlugin, id: string, mode: string, webhookUrl: string): PaymentConnectionSummary {
+	const s = plugin.settings;
+	return {
+		id,
+		providerId: 'creem',
+		providerLabel: 'Creem',
+		modeLabel: mode === 'live' ? studioT(plugin, 'store_mode_live') : studioT(plugin, 'store_mode_test'),
+		webhookUrl,
+		ready: Boolean(s.paymentApiKey && s.paymentWebhookSecret && s.paymentConnectionId === id && s.paymentMode === mode)
+	};
+}
+
+async function loadPayment(plugin: FridayPlugin) {
 	const ops = manageOperations(plugin);
 	const connections = ops
 		? ((await ops.listPaymentConnections(workspacePath(plugin), await authToken(plugin))) ?? [])
 		: [];
-	const first = connections[0];
-	if (!first) return null;
-	const mode = String(first.mode ?? 'test');
+	const row = connections.find((item) => item.id === plugin.settings.paymentConnectionId) ?? connections[0];
 	return {
-		id: String(first.id ?? ''),
-		providerId: 'creem',
-		providerLabel: 'Creem',
-		modeLabel: mode === 'live' ? studioT(plugin, 'store_mode_live') : studioT(plugin, 'store_mode_test')
+		paymentConnection: row
+			? paymentSummary(plugin, String(row.id ?? ''), String(row.mode ?? 'test'), String(row.webhookUrl ?? ''))
+			: null,
+		savedPaymentCredential: savedPaymentCredential(plugin, String(row?.merchantName ?? ''))
 	};
 }
 
@@ -84,8 +94,7 @@ export async function loadCreateProductOptions(plugin?: FridayPlugin): Promise<C
 				projectTitle: r.projectTitle
 			})
 		),
-		paymentConnection: await loadPaymentSummary(plugin),
-		savedPaymentCredential: savedPaymentCredential(plugin),
+		...(await loadPayment(plugin)),
 		coverImages: listProductCoverImages(plugin)
 	};
 }
@@ -106,24 +115,23 @@ export async function verifyPaymentCredential(
 		provider: input.provider,
 		apiKey,
 		mode,
-		webhookSecret
+		webhookSecret,
+		label: input.credential.label
 	});
 	if (!verified.ok || !verified.data) {
+		if (verified.code === 'need_webhook_secret') {
+			throw new Error(studioT(plugin, 'store_need_webhook_secret', { url: verified.data?.webhookUrl ?? '' }));
+		}
 		if (verified.code === 'need_api_key') throw new Error(studioT(plugin, 'store_need_api_key'));
 		if (verified.code === 'api_key_short') throw new Error(studioT(plugin, 'store_api_key_short'));
 		throw new Error(verified.message || studioT(plugin, 'store_verify_failed'));
 	}
 	plugin.settings.paymentApiKey = apiKey;
 	plugin.settings.paymentMode = mode;
-	plugin.settings.paymentWebhookSecret = webhookSecret || null;
+	plugin.settings.paymentWebhookSecret = verified.data.webhookSecret || null;
 	plugin.settings.paymentConnectionId = verified.data.id;
 	await plugin.saveSettings();
-	return {
-		id: plugin.settings.paymentConnectionId,
-		providerId: 'creem',
-		providerLabel: 'Creem',
-		modeLabel: mode === 'live' ? studioT(plugin, 'store_mode_live') : studioT(plugin, 'store_mode_test')
-	};
+	return paymentSummary(plugin, verified.data.id, mode, verified.data.webhookUrl);
 }
 
 export type CreateProductResult =
@@ -161,7 +169,9 @@ export async function saveProductDraft(
 		resourceIds: draft.resourceIds,
 		grantAll: draft.grantAll,
 		amountMinor: draft.billing === 'free' ? 0 : Math.round(Number(draft.amount) * 100) || 0,
-		currency: draft.currency
+		currency: draft.currency,
+		billing: draft.billing,
+		interval: draft.interval
 	});
 	if (!created.ok || !created.data?.id) {
 		return {
@@ -280,6 +290,8 @@ export async function runPublishProduct(
 						: draft.resourceIds,
 					amount: String(amountMinor / 100),
 					currency: draft.currency,
+					billing: draft.billing,
+					interval: draft.interval,
 					imageUrl: draft.imagePath
 				});
 				if (!updated.ok) throw new Error(updated.message || studioT(plugin, 'store_create_failed_options'));
@@ -293,6 +305,8 @@ export async function runPublishProduct(
 				grantAll: draft.grantAll,
 				amountMinor,
 				currency: draft.currency,
+				billing: draft.billing,
+				interval: draft.interval,
 				imageUrl: draft.imagePath
 			});
 			if (!created.ok) {
@@ -339,13 +353,14 @@ export async function runPublishProduct(
 			return failAt('sync', error instanceof Error ? error.message : studioT(plugin, 'store_verify_failed'));
 		}
 	} else if (productId) {
-		await manageOperations(plugin)?.activateProduct(
+		const activated = await manageOperations(plugin)?.activateProduct(
 			workspacePath(plugin),
 			name,
 			await authToken(plugin),
 			projectId,
 			productId
 		);
+		if (!activated?.ok) return failAt('ready', activated?.message || studioT(plugin, 'store_save_failed'));
 	}
 
 	await runPhase('ready', studioT(plugin, 'store_progress_ready'), 100, async () => undefined);

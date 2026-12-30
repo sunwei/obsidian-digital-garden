@@ -1,4 +1,5 @@
 import type FridayPlugin from '../main';
+import { parsePlanStatus } from './plan-status';
 import {Notice, requestUrl, TFile} from 'obsidian';
 import {withMdfridayClientHeader} from '../mdfriday-client';
 import type {TFolder} from 'obsidian';
@@ -45,7 +46,10 @@ import {
 	computeCustomBaseUrl,
 	computeCustomPublicUrl,
 	computeShareBaseUrl,
+	PUBLISH_CANCELLED,
+	shareHostingPlan,
 } from './publish-base-url';
+import { resolvePublishDomainEntitlement } from './domain-fallback';
 
 export { computeCanonicalHost, computeCustomBaseUrl, computeCustomPublicUrl, computeShareBaseUrl };
 
@@ -544,6 +548,10 @@ export class ProjectServiceManager {
 			) as {
 				kind?: string;
 				plan?: string;
+				userId?: string;
+				trialActive?: boolean;
+				trial?: { active?: boolean; ended?: boolean; startedAt?: number | null; endsAt?: number | null };
+				subscriptionStatus?: string | null;
 				email?: string | null;
 				storageBytes?: number;
 				contentExpiresAt?: number | null;
@@ -594,7 +602,9 @@ export class ProjectServiceManager {
 			const nextQuotaFeatures = Array.isArray(account.quota?.features)
 				? account.quota.features
 				: null;
+			const nextPlanStatus = nextKind === 'user' ? parsePlanStatus(account) : null;
 			const unchanged =
+				JSON.stringify(this.plugin.settings.mdfPlanStatus ?? null) === JSON.stringify(nextPlanStatus) &&
 				this.plugin.settings.mdfKeyKind === nextKind &&
 				this.plugin.settings.mdfKeyPlan === account.plan &&
 				this.plugin.settings.mdfAccountEmail === nextEmail &&
@@ -607,6 +617,7 @@ export class ProjectServiceManager {
 				this.plugin.settings.mdfQuotaMaxCustomDomains === nextQuotaMaxCustomDomains &&
 				sameStringList(this.plugin.settings.mdfQuotaFeatures, nextQuotaFeatures);
 
+			this.plugin.settings.mdfPlanStatus = nextPlanStatus;
 			this.plugin.settings.mdfKeyKind = nextKind;
 			this.plugin.settings.mdfKeyPlan = account.plan;
 			this.plugin.settings.mdfAccountEmail = nextEmail;
@@ -679,6 +690,7 @@ export class ProjectServiceManager {
 	 */
 	async ensureShareBaseUrl(
 		projectName: string,
+		options: { confirmDomainFallback?: boolean } = {},
 	): Promise<
 		| {
 				siteId: string;
@@ -689,6 +701,8 @@ export class ProjectServiceManager {
 				publicUrl: string;
 				/** `openRelease` hosting body from the domain selection (omitted for guests / no service). */
 				hosting?: ReleaseHostingParams;
+				/** Leaving custom hosting: the share tree needs every file. */
+				forceFullUpload?: boolean;
 		  }
 		| { error: string; code?: string }
 	> {
@@ -761,7 +775,21 @@ export class ProjectServiceManager {
 		if (customDomains && auth.kind !== 'guest' && binding.siteId) {
 			this.plugin.syncCloudflareSession();
 			await this.seedDomainSelectionFromServer(projectName, binding.cloudflareProjectId);
-			const resolved = await customDomains.resolveHostingPlan(projectName, {
+			const sharePlan = shareHostingPlan(publicBaseUrl, binding.siteId);
+			const entitlement = await resolvePublishDomainEntitlement(this.plugin, projectName, {
+				token: auth.token,
+				shareUrl: sharePlan.publicUrl,
+				ask: options.confirmDomainFallback === true,
+			});
+			if (entitlement === 'cancelled') {
+				return { error: 'Publish cancelled', code: PUBLISH_CANCELLED };
+			}
+			const resolved: {
+				success: boolean;
+				data?: Pick<ObsidianHostingPlan, 'mode' | 'baseURL' | 'canonicalHost' | 'hosting'>;
+				error?: string;
+				code?: string;
+			} = entitlement === 'share' ? { success: true, data: sharePlan } : await customDomains.resolveHostingPlan(projectName, {
 				siteId: binding.siteId,
 				publicBaseUrl,
 				...(computeCanonicalHost(publicBaseUrl)
@@ -847,6 +875,7 @@ export class ProjectServiceManager {
 			hostingMode,
 			publicUrl,
 			...(hosting ? { hosting } : {}),
+			...(hosting?.mode === 'share' && binding.hostingMode === 'custom' ? { forceFullUpload: true } : {}),
 		};
 	}
 
@@ -1006,7 +1035,7 @@ export class ProjectServiceManager {
 	): Promise<PublishResult & { baseURL?: string; siteId?: string }> {
 		const { onProgress, skipBuild = false } = options;
 
-		const ensured = await this.ensureShareBaseUrl(projectName);
+		const ensured = await this.ensureShareBaseUrl(projectName, { confirmDomainFallback: true });
 		if ('error' in ensured) {
 			return {
 				success: false,
@@ -1071,6 +1100,7 @@ export class ProjectServiceManager {
 			method: 'cloudflare',
 			hostingMode: ensured.hostingMode,
 			...(ensured.hosting ? { hosting: ensured.hosting } : {}),
+			...(ensured.forceFullUpload ? { force: true } : {}),
 			releaseMode: skipBuild ? 'as-is' : 'themed',
 			onProgress: (progress) => onProgress?.(progress),
 			...(await this.publishIdentityFromProject(projectName)),
@@ -1343,10 +1373,10 @@ export class ProjectServiceManager {
 
 		// Cloudflare publish runs after local preview (not via Serve autoPublish)
 		const useCloudflare = !!publishConfig;
-		let ensuredPlan: { hostingMode: 'share' | 'custom'; hosting?: ReleaseHostingParams } | undefined;
+		let ensuredPlan: { hostingMode: 'share' | 'custom'; hosting?: ReleaseHostingParams; force?: boolean } | undefined;
 
 		if (useCloudflare) {
-			const ensured = await this.ensureShareBaseUrl(projectName);
+			const ensured = await this.ensureShareBaseUrl(projectName, { confirmDomainFallback: true });
 			if ('error' in ensured) {
 				return {
 					success: false,
@@ -1354,7 +1384,11 @@ export class ProjectServiceManager {
 					...(ensured.code ? { code: ensured.code } : {}),
 				};
 			}
-			ensuredPlan = { hostingMode: ensured.hostingMode, ...(ensured.hosting ? { hosting: ensured.hosting } : {}) };
+			ensuredPlan = {
+				hostingMode: ensured.hostingMode,
+				...(ensured.hosting ? { hosting: ensured.hosting } : {}),
+				...(ensured.forceFullUpload ? { force: true } : {}),
+			};
 		} else {
 			// Preview-only: still stamp params.mdf.store (profile + sellable offers)
 			// so store.html is not empty. Publish path stamps inside ensureShareBaseUrl.
@@ -1385,6 +1419,7 @@ export class ProjectServiceManager {
 						config: publishConfig?.config,
 						hostingMode: ensuredPlan?.hostingMode,
 						...(ensuredPlan?.hosting ? { hosting: ensuredPlan.hosting } : {}),
+						...(ensuredPlan?.force ? { force: true } : {}),
 						releaseMode: 'themed',
 						...(await this.publishIdentityFromProject(projectName)),
 						onProgress: (progress) => {

@@ -22,6 +22,7 @@
 		loadCachedStudioBrandingDomains,
 		loadStudioBrandingDomains,
 		saveStudioBrandingDomains,
+		selectStudioShareFallback,
 		type StudioBrandingDomain,
 		type StudioBrandingDomains
 	} from '../adapters/branding-domains';
@@ -247,6 +248,17 @@
 		}
 	}
 
+	async function chooseShareFallback(input: HTMLInputElement) {
+		domainBusy = true;
+		const ok = await selectStudioShareFallback(plugin, app.name);
+		domainBusy = false;
+		if (!ok) {
+			input.checked = false;
+			return;
+		}
+		domains = { ...domains, shareSelected: true, pendingPublish: true };
+	}
+
 	async function onDomainAdded(result: AddDomainResult) {
 		addingDomain = false;
 		await manageOperations(plugin)?.invalidateDomains(workspacePath(plugin));
@@ -352,7 +364,41 @@
 					{/if}
 				{/snippet}
 
-				{#if !domains.allowed}
+				{#if !domains.allowed && domains.fallback}
+					<section class="branding-domains__fallback">
+						<h3 class="branding-domains__title">{t('branding_domain_section')}</h3>
+						<div class="branding-domains__view">
+							{#if !domains.shareSelected}
+								<p class="branding-domains__hint branding-domains__hint--warn" role="status">
+									{domains.fallback.message}
+									{t('domain_fallback_kept')}
+								</p>
+							{:else}
+								<p class="branding-domains__hint">{domains.lockedHint}</p>
+							{/if}
+							<label class="branding-domains__row">
+								<input
+									type="radio"
+									name="branding-domain-fallback"
+									checked={domains.shareSelected}
+									disabled={domainBusy}
+									onchange={(event) => void chooseShareFallback(event.currentTarget)}
+								/>
+								<span class="branding-domains__copy">
+									<span class="branding-domains__host">{t('branding_domain_share')}</span>
+									<span class="branding-domains__meta">
+										{domains.fallback.shareUrl || t('branding_domain_share_hint')}
+									</span>
+								</span>
+							</label>
+							{#if domains.pendingPublish}
+								<p class="branding-domains__hint branding-domains__hint--accent">
+									{t('branding_domain_pending')}
+								</p>
+							{/if}
+						</div>
+					</section>
+				{:else if !domains.allowed}
 					<p class="branding-domains__hint">{domains.lockedHint || t('branding_domain_locked')}</p>
 				{:else if domains.loading}
 					<p class="branding-domains__hint">{t('manage_loading')}</p>
@@ -481,6 +527,23 @@
 <style>
 	.branding-domains {
 		margin-top: 1.5rem;
+	}
+
+	.branding-domains__fallback {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		padding: 1rem;
+		border: 1px solid var(--mdf-border);
+		border-radius: 0.75rem;
+		background: var(--mdf-background);
+	}
+
+	.branding-domains__title {
+		margin: 0;
+		font-size: 0.9375rem;
+		font-weight: 600;
+		color: var(--mdf-foreground);
 	}
 
 	.branding-domains__view {

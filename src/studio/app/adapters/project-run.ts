@@ -6,7 +6,8 @@ import { resolvePublicBaseUrl } from '../../../cloudflare-env';
 import {
 	canonicalPublicSiteUrl,
 	computeCanonicalHost,
-	computeShareBaseUrl
+	computeShareBaseUrl,
+	PUBLISH_CANCELLED
 } from '../../../services/publish-base-url';
 import type { ProgressUpdate, PublishProgressUpdate } from '../../../types/events';
 import { loadStudioProjectStates, readCachedStudioProjectStates } from './project-state';
@@ -211,7 +212,7 @@ export async function runStudioPublish(
 	plugin: FridayPlugin,
 	projectName: string,
 	onProgress: (percentage: number, message?: string) => void
-): Promise<{ url: string }> {
+): Promise<{ url: string; cancelled?: boolean }> {
 	const mgr = plugin.projectServiceManager;
 	if (!mgr) throw new Error(studioT(plugin, 'project_unavailable'));
 	plugin.currentProjectName = projectName;
@@ -222,6 +223,7 @@ export async function runStudioPublish(
 			onProgress(mapped.percentage, mapped.message);
 		}
 	});
+	if (result.code === PUBLISH_CANCELLED) return { url: '', cancelled: true };
 	if (!result.success) {
 		throw new Error(result.error || studioT(plugin, 'domains_publish_failed'));
 	}

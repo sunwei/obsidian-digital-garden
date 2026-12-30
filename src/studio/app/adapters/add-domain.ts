@@ -19,13 +19,17 @@ import type FridayPlugin from '../../../main';
 import { studioT } from '../i18n';
 import { getNewsletterService } from '../../../newsletter/newsletter-service';
 import { confirmModal } from '../../../settings/domains/confirm-modal';
+import {
+	checkManualCertificate,
+	checkManualOwnership,
+	isEmailDomainReady,
+	startManualSetup,
+	type ManualCheckResult,
+	type ManualSetupDeps,
+	type ManualSetupState
+} from '../../../services/manual-domain-setup';
 
-type SetupState = {
-	purpose: DomainPurpose;
-	hostname: string;
-	domainId: string;
-	ready: boolean;
-};
+type SetupState = ManualSetupState;
 
 let lastSetup: SetupState | null = null;
 
@@ -33,13 +37,12 @@ export function lastStudioDomainSetup(): SetupState | null {
 	return lastSetup;
 }
 
-function mapRecord(record: { type: string; name: string; value: string; purpose?: string; ttl?: number }): DomainDnsRecord {
+function manualDeps(plugin: FridayPlugin): ManualSetupDeps {
+	plugin.syncCloudflareSession();
 	return {
-		type: record.type,
-		name: record.name,
-		value: record.value,
-		ttl: record.ttl != null ? String(record.ttl) : undefined,
-		purpose: record.purpose === 'dcv' ? 'ssl' : record.purpose === 'routing' ? 'ownership' : (record.purpose as DomainDnsRecord['purpose'])
+		t: (key) => studioT(plugin, key),
+		website: plugin.foundryCustomDomainService,
+		email: getNewsletterService(plugin)
 	};
 }
 
@@ -146,35 +149,12 @@ export async function registerStudioDomain(
 	plugin: FridayPlugin,
 	hostname: string,
 	choice: AddDomainChoice
-): Promise<{ ownership: DomainDnsRecord[]; ssl: DomainDnsRecord[] }> {
+): Promise<{ ownership: DomainDnsRecord[]; ssl: DomainDnsRecord[]; skipToReady: boolean }> {
 	const host = hostname.trim().toLowerCase();
-	plugin.syncCloudflareSession();
-	if (choice.purpose === 'email') {
-		const svc = getNewsletterService(plugin);
-		if (!svc) throw new Error(studioT(plugin, 'add_domain_register_failed'));
-		const res = await svc.registerDomain(host);
-		if (!res.success || !res.data) throw new Error(res.error || studioT(plugin, 'add_domain_register_failed'));
-		lastSetup = { purpose: 'email', hostname: host, domainId: res.data.id, ready: res.data.verificationStatus === 'verified' };
-		return {
-			ownership: (res.data.dnsRecords ?? []).map(mapRecord),
-			ssl: []
-		};
-	}
-	const service = plugin.foundryCustomDomainService;
-	if (!service) throw new Error(studioT(plugin, 'add_domain_register_failed'));
-	const res = await service.addManual(host);
-	if (!res.success || !res.data) throw new Error(res.error || studioT(plugin, 'add_domain_register_failed'));
-	lastSetup = {
-		purpose: 'website',
-		hostname: host,
-		domainId: res.data.domainId,
-		ready: res.data.ready
-	};
-	const records = (res.data.records ?? []).map(mapRecord);
-	return {
-		ownership: records.filter((r) => r.purpose !== 'ssl'),
-		ssl: records.filter((r) => r.purpose === 'ssl')
-	};
+	lastSetup = null;
+	const { state, ...records } = await startManualSetup(manualDeps(plugin), choice.purpose, host);
+	lastSetup = state;
+	return records;
 }
 
 export async function fakeRegisterDomain(
@@ -186,26 +166,9 @@ export async function fakeRegisterDomain(
 	return { ownership: [], ssl: [] };
 }
 
-export async function verifyStudioOwnership(plugin: FridayPlugin): Promise<void> {
+export async function verifyStudioOwnership(plugin: FridayPlugin): Promise<ManualCheckResult> {
 	if (!lastSetup) throw new Error(studioT(plugin, 'add_domain_ownership_failed'));
-	plugin.syncCloudflareSession();
-	if (lastSetup.purpose === 'email') {
-		const svc = getNewsletterService(plugin);
-		if (!svc) throw new Error(studioT(plugin, 'add_domain_ownership_failed'));
-		const res = await svc.verifyDomain(lastSetup.domainId);
-		if (!res.success || !res.data) throw new Error(res.error || studioT(plugin, 'add_domain_ownership_failed'));
-		lastSetup.ready = res.data.verificationStatus === 'verified' || Boolean(res.data.verifiedAt);
-		if (!lastSetup.ready) throw new Error(studioT(plugin, 'add_domain_ownership_failed'));
-		return;
-	}
-	const service = plugin.foundryCustomDomainService;
-	if (!service) throw new Error(studioT(plugin, 'add_domain_ownership_failed'));
-	const res = await service.continueManual(lastSetup.domainId);
-	if (!res.success || !res.data) throw new Error(res.error || studioT(plugin, 'add_domain_ownership_failed'));
-	lastSetup.ready = res.data.ready;
-	if (!res.data.domain.ownershipVerified && !res.data.ready) {
-		throw new Error(studioT(plugin, 'add_domain_ownership_failed'));
-	}
+	return checkManualOwnership(manualDeps(plugin), lastSetup);
 }
 
 export async function fakeVerifyOwnership(): Promise<void> {
@@ -216,12 +179,7 @@ function sleep(ms: number): Promise<void> {
 	return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-function emailDomainReady(data: {
-	verificationStatus?: string;
-	verifiedAt?: number | null;
-}): boolean {
-	return data.verificationStatus === 'verified' || Boolean(data.verifiedAt);
-}
+const emailDomainReady = isEmailDomainReady;
 
 function dnsRecordKey(record: { type: string; name: string; value: string }): string {
 	return `${record.type}|${record.name.trim().toLowerCase()}|${record.value.trim()}`;
@@ -292,15 +250,9 @@ async function applyEmailDnsRecords(
 	if (!res.success) throw new Error(res.error || studioT(plugin, 'add_domain_register_failed'));
 }
 
-export async function issueStudioCertificate(plugin: FridayPlugin): Promise<void> {
+export async function issueStudioCertificate(plugin: FridayPlugin): Promise<ManualCheckResult> {
 	if (!lastSetup) throw new Error(studioT(plugin, 'add_domain_cert_failed'));
-	if (lastSetup.purpose === 'email') return;
-	const service = plugin.foundryCustomDomainService;
-	if (!service) throw new Error(studioT(plugin, 'add_domain_cert_failed'));
-	plugin.syncCloudflareSession();
-	const res = await service.refresh(lastSetup.domainId);
-	if (!res.success || !res.data) throw new Error(res.error || studioT(plugin, 'add_domain_cert_failed'));
-	if (res.data.certStatus === 'failed') throw new Error(studioT(plugin, 'add_domain_cert_failed'));
+	return checkManualCertificate(manualDeps(plugin), lastSetup);
 }
 
 export async function fakeIssueCertificate(): Promise<void> {

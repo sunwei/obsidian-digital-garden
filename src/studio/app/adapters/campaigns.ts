@@ -760,10 +760,13 @@ export async function registerSenderDomain(
 	return { ownership: records.ownership };
 }
 
-export async function verifySenderOwnership(plugin?: FridayPlugin): Promise<void> {
+export async function verifySenderOwnership(
+	plugin?: FridayPlugin
+): Promise<{ ready: boolean; records: DomainDnsRecord[]; error: string }> {
 	if (!plugin) throw new Error('plugin required');
-	await verifyStudioOwnership(plugin);
-	await manageOperations(plugin)?.invalidateEmailSenders(workspacePath(plugin));
+	const result = await verifyStudioOwnership(plugin);
+	if (result.ready) await manageOperations(plugin)?.invalidateEmailSenders(workspacePath(plugin));
+	return result;
 }
 
 export async function runSenderAutomaticSetup(

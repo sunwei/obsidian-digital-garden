@@ -442,7 +442,7 @@
 		}
 	}
 
-	async function onRegisterDomain(hostname: string, choice: AddDomainChoice) {
+	async function onRegisterDomain(hostname: string, choice: AddDomainChoice): Promise<boolean> {
 		domainBusy = true;
 		domainError = '';
 		domainHostname = hostname;
@@ -455,24 +455,31 @@
 						autoMessage = state.message;
 					}
 				}, choice);
-				return;
+				return true;
 			}
 			const records = await registerSenderDomain(hostname, choice, plugin);
 			ownershipRecords = records.ownership;
+			return true;
 		} catch (err) {
 			domainError = err instanceof Error ? err.message : t('add_domain_register_failed');
+			return false;
 		} finally {
 			domainBusy = false;
 		}
 	}
 
-	async function onVerifyOwnership() {
+	async function onVerifyOwnership(): Promise<'ready' | false> {
 		domainBusy = true;
 		domainError = '';
 		try {
-			await verifySenderOwnership(plugin);
+			const result = await verifySenderOwnership(plugin);
+			if (result.records.length > 0) ownershipRecords = result.records;
+			if (result.ready) return 'ready';
+			domainError = result.error || t('add_domain_ownership_failed');
+			return false;
 		} catch (err) {
 			domainError = err instanceof Error ? err.message : t('add_domain_ownership_failed');
+			return false;
 		} finally {
 			domainBusy = false;
 		}
