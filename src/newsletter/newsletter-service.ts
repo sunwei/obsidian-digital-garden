@@ -2,7 +2,7 @@
  * Newsletter orchestration on the Obsidian side.
  *
  * Delegates all API calls to `@mdfriday/core`'s `ObsidianNewsletterService`,
- * local SSG build to `foundryBuildService` + `transformBuiltNewsletterDir`,
+ * local build to `foundryBuildService.buildNewsletter`,
  * and R2 release upload to `foundryPublishService` (`kind: 'newsletter'`).
  */
 import * as fs from 'fs';
@@ -14,9 +14,7 @@ import {
 	renderPreviewEmail,
 	rewriteNewsletterImageAssets,
 	type NewsletterMetadata,
-	transformBuiltNewsletterDir,
 	type EmailArtifact,
-	type NewsletterFsPort,
 	type NewsletterWebVisibility,
 	type ObsidianNewsletterService,
 	type PreflightReport,
@@ -32,6 +30,7 @@ import {
 	pickNewsletterTheme,
 	type ParsedNewsletterNote,
 } from './newsletter-core';
+import { obsidianBlockRenderer } from './content-image-renderer';
 import { prepareNewsletterMedia } from './newsletter-media';
 
 const NEWSLETTER_LOCAL_PROJECT_NAME = '_mdf_newsletter_build';
@@ -48,6 +47,8 @@ export interface BuiltNewsletterResult {
 	metadata: NewsletterMetadata;
 	/** Images referenced by the issue that could not be found. */
 	missingMedia: string[];
+	/** Diagrams and formulas shown as source text because no image could be made. */
+	unrenderedBlocks: number;
 }
 
 export interface PublishedNewsletterReleaseResult {
@@ -63,28 +64,6 @@ export interface AudienceSiteOption {
 	title: string;
 	kind: string;
 	publicUrl?: string;
-}
-
-function createNodeNewsletterFsPort(): NewsletterFsPort {
-	return {
-		async readText(filePath: string): Promise<string> {
-			return fs.promises.readFile(filePath, 'utf8');
-		},
-		async writeText(filePath: string, content: string): Promise<void> {
-			await fs.promises.writeFile(filePath, content, 'utf8');
-		},
-		async removeFile(filePath: string): Promise<void> {
-			await fs.promises.rm(filePath, { force: true });
-		},
-		async exists(filePath: string): Promise<boolean> {
-			try {
-				await fs.promises.access(filePath);
-				return true;
-			} catch {
-				return false;
-			}
-		},
-	};
 }
 
 export function getNewsletterService(plugin: FridayPlugin): ObsidianNewsletterService | null {
@@ -200,8 +179,8 @@ export async function renderLocalNewsletterPreview(built: BuiltNewsletterResult)
 
 /**
  * Stages a single Obsidian note + its local images into an isolated Foundry project configured
- * with a newsletter theme (`essay` by default), runs SSG build, and post-processes via `@mdfriday/core`'s
- * `transformBuiltNewsletterDir` (CSS inlining, `/i/<slug>/` asset rewriting, plain text & preflight).
+ * with a newsletter theme (`essay` by default), and runs `@mdfriday/core`'s
+ * newsletter build (diagrams and math to images, CSS inlining, `/i/<slug>/` asset rewriting, plain text & preflight).
  */
 export async function buildNewsletterIssue(
 	plugin: FridayPlugin,
@@ -294,22 +273,11 @@ export async function buildNewsletterIssue(
 		throw new Error(configRes.error || 'Failed to apply newsletter theme configuration.');
 	}
 
-	// Run Foundry SSG build
-	const buildRes = await plugin.foundryBuildService.buildProject({
-		workspacePath,
-		projectNameOrPath: projectName,
-		clean: true,
-	});
-	if (!buildRes.success) {
-		throw new Error(buildRes.error || 'Newsletter SSG build failed.');
-	}
-	const publicDir = buildRes.data?.outputDir || path.join(projectPath, 'public');
-
-	// Post-process HTML -> CSS-inlined email.html, email.txt, cleaned/removed web index.html, preflight
-	const transformed = await transformBuiltNewsletterDir(
-		createNodeNewsletterFsPort(),
-		publicDir,
-		{
+	const buildRes = await plugin.foundryBuildService.buildNewsletter({
+		site: { workspacePath, projectNameOrPath: projectName },
+		newsletter: {
+			themeKinds: theme.kinds,
+			blockRenderer: obsidianBlockRenderer,
 			newsletterHost: opts.newsletterHost,
 			issueSlug: opts.issueSlug,
 			webVisibility: opts.webVisibility,
@@ -321,10 +289,14 @@ export async function buildNewsletterIssue(
 			requireAssets: true,
 			fetchRemoteCss,
 		},
-	);
+	});
+	if (!buildRes.success || !buildRes.data) {
+		throw new Error(buildRes.error || 'Newsletter build failed.');
+	}
+	const built = buildRes.data;
 
 	// A missing avatar is hidden instead of blocking the issue.
-	if (metadata.authorAvatar && transformed.missingAssets.includes(metadata.authorAvatar)) {
+	if (metadata.authorAvatar && built.missingAssets.includes(metadata.authorAvatar)) {
 		console.warn(`[newsletter] avatar missing from build, hidden: ${metadata.authorAvatar}`);
 		return buildNewsletterIssue(plugin, note, { ...opts, metadata: { ...input, authorAvatar: '' } });
 	}
@@ -332,14 +304,15 @@ export async function buildNewsletterIssue(
 	return {
 		projectName,
 		projectPath,
-		publicDir,
+		publicDir: built.outputDir,
 		theme,
-		artifact: transformed.artifact,
-		preflight: transformed.preflight,
-		inlinedStylesheets: transformed.inlinedStylesheets,
-		missingStylesheets: transformed.missingStylesheets,
+		artifact: built.artifact,
+		preflight: built.preflight,
+		inlinedStylesheets: built.inlinedStylesheets,
+		missingStylesheets: built.missingStylesheets,
 		metadata,
-		missingMedia: Array.from(new Set([...media.missing, ...transformed.missingAssets])),
+		unrenderedBlocks: built.unrenderedBlocks.length,
+		missingMedia: Array.from(new Set([...media.missing, ...built.missingAssets])),
 	};
 }
 

@@ -172,6 +172,7 @@ export const studioZhCn: Record<string, string> = {
 	campaigns_address_ph: '可选，显示在邮件页脚',
 	campaigns_author_avatar: '作者头像',
 	campaigns_missing_media: '找不到以下文件：{{files}}。请先在笔记中修复再发送。',
+	campaigns_unrendered_blocks: '有 {{count}} 个图表或公式无法转成图片，邮件中会显示源代码。仍可发送。',
 	profile_address_ph: '街道、城市、邮编',
 	profile_address_hint: '可选，仅显示在活动邮件的页脚。',
 	campaigns_step_identity: '3. 发件身份',

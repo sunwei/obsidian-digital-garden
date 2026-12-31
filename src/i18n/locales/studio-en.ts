@@ -174,6 +174,7 @@ export const studioEn: Record<string, string> = {
 	campaigns_address_ph: 'Optional, shown in the footer',
 	campaigns_author_avatar: 'Author avatar',
 	campaigns_missing_media: 'These files could not be found: {{files}}. Fix them in the note before sending.',
+	campaigns_unrendered_blocks: 'Some diagrams or formulas could not be turned into images ({{count}}). The email shows their source text instead. You can still send it.',
 	profile_address_ph: 'Street, city, postal code',
 	profile_address_hint: 'Optional. Shown only in the footer of your campaign emails.',
 	campaigns_step_identity: '3. Sending identity',

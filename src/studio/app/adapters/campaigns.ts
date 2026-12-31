@@ -454,7 +454,14 @@ export async function runFakeEmailPreviewBuild(
 		const html = await renderLocalNewsletterPreview(built);
 		return {
 			url: URL.createObjectURL(new Blob([html], { type: 'text/html' })),
-			warning: missingMediaMessage(plugin, built.missingMedia)
+			warning: [
+				missingMediaMessage(plugin, built.missingMedia),
+				built.unrenderedBlocks
+					? studioT(plugin, 'campaigns_unrendered_blocks', { count: built.unrenderedBlocks })
+					: ''
+			]
+				.filter(Boolean)
+				.join(' ')
 		};
 	});
 	if (!result.url) return result;
