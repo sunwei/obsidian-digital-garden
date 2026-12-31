@@ -142,8 +142,16 @@
 	const showPreviewCard = $derived(
 		Boolean(previewUrl) || running === 'preview' || Boolean(previewError) || !liveUrl
 	);
+	const HISTORY_LIMIT = 5;
+	/** Latest deployments. After a rollback the live one can be older; it then takes the last row. */
+	const recentDeployments = $derived.by(() => {
+		const recent = deployments.slice(0, HISTORY_LIMIT);
+		const current = deployments.find((item) => item.current);
+		if (!current || recent.includes(current)) return recent;
+		return [...recent.slice(0, HISTORY_LIMIT - 1), current];
+	});
 	const historyItems = $derived<DeploymentHistoryItem[]>(
-		deployments.map((item) => ({
+		recentDeployments.map((item) => ({
 			id: item.id,
 			version: t('history_version', { version: item.seq }),
 			time: formatDeploymentTime(plugin, item.publishedAt),
@@ -733,5 +741,10 @@
 		min-height: 0;
 		overflow: auto;
 		padding: 0.85rem;
+	}
+
+	/* Cards keep their own height, so the column scrolls instead of squeezing them. */
+	.agent-page__side > :global(*) {
+		flex-shrink: 0;
 	}
 </style>
