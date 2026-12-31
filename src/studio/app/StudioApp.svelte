@@ -27,7 +27,7 @@
 	import { listStudioApps, type StudioAppItem } from './adapters/projects';
 	import { setStudioProjectFavorite } from './adapters/project-state';
 	import { captureStudioSitePreview } from './adapters/capture-site-preview';
-	import { listStudioDomains } from './adapters/domains';
+	import { changeStudioDomain, listStudioDomains } from './adapters/domains';
 	import { studioT } from './i18n';
 	import PlanBanner from './PlanBanner.svelte';
 	import { requiredPlan, type GatedArea } from '../../services/plan-status';
@@ -68,6 +68,7 @@
 	let appsLoading = $state(true);
 	let domains = $state<DomainRow[]>([]);
 	let domainsLoading = $state(false);
+	let domainActionBusy = $state(false);
 	let domainsLoaded = $state(false);
 	let activeAppId = $state<string | null>(null);
 	let autoPreviewId = $state<string | null>(null);
@@ -253,6 +254,18 @@
 		};
 		domainsLoading = false;
 		domainsLoaded = true;
+	}
+
+	async function changeDomain(action: 'unbind' | 'delete', domainId: string) {
+		if (domainActionBusy) return;
+		domainActionBusy = true;
+		try {
+			if (!(await changeStudioDomain(plugin, action, domainId))) return;
+			await refreshDomains();
+			await refreshApps({ silent: true });
+		} finally {
+			domainActionBusy = false;
+		}
 	}
 
 	async function refreshCurrentPage() {
@@ -578,6 +591,9 @@
 					loading={domainsLoading || !domainsLoaded}
 					onAdd={() => gated('domains', openAddDomain)}
 					onSelect={(domain) => stub('open-domain', domain.name)}
+					actionBusy={domainActionBusy}
+					onUnbind={(domain) => void changeDomain('unbind', domain.id)}
+					onDelete={(domain) => void changeDomain('delete', domain.id)}
 				/>
 			{:else if nav === 'audience' && audienceView.name === 'person'}
 				<AudiencePersonPage

@@ -3,9 +3,13 @@
 	import { MdfUI } from '@mdfriday/ui/root';
 	import {
 		ProfileEditor,
-		type ProfileEditorValue,
-		type ProfileSocialPlatform
+		type ProfileEditorValue
 	} from '@mdfriday/ui/profile-editor';
+	import {
+		SOCIAL_PLATFORMS,
+		socialLinkFromSuffix,
+		socialSuffixFromLink
+	} from '@mdfriday/ui/social-platforms';
 	import type FridayPlugin from '../../main';
 	import { normalizeStoreProfile, type StoreProfile } from '../../commerce/commerce-core';
 	import { userBrandPath } from '../../branding/brand-path';
@@ -13,11 +17,6 @@
 	import { uiT } from '../domains/domain-view';
 	import { studioT } from '../../studio/app/i18n';
 	import { untrack } from 'svelte';
-	import {
-		PROFILE_SOCIAL_PLATFORMS,
-		socialLinkFromSuffix,
-		socialSuffixFromLink
-	} from './social-platforms';
 
 	interface Props {
 		plugin: FridayPlugin;
@@ -31,7 +30,7 @@
 
 	function buildSocials(profile: StoreProfile): Record<string, string> {
 		const out: Record<string, string> = {};
-		for (const platform of PROFILE_SOCIAL_PLATFORMS) {
+		for (const platform of SOCIAL_PLATFORMS) {
 			const link = profile.socials.find((item) => item.id === platform.id)?.link ?? '';
 			out[platform.id] = socialSuffixFromLink(platform, link);
 		}
@@ -49,12 +48,10 @@
 	let saving = $state(false);
 	let error = $state('');
 
-	const platforms: ProfileSocialPlatform[] = PROFILE_SOCIAL_PLATFORMS.map((platform) => ({
-		id: platform.id,
-		label: platform.prefixLabel || platform.placeholder,
-		prefixLabel: platform.prefixLabel,
-		placeholder: platform.placeholder
-	}));
+	const socialLabels = {
+		website: t('profile_social_website'),
+		email: t('profile_social_email')
+	};
 
 	const images = untrack(() => listVaultImageChoices(plugin.app));
 
@@ -107,7 +104,7 @@
 		saving = true;
 		try {
 			const socials: StoreProfile['socials'] = [];
-			for (const platform of PROFILE_SOCIAL_PLATFORMS) {
+			for (const platform of SOCIAL_PLATFORMS) {
 				const link = socialLinkFromSuffix(platform, value.socials[platform.id] || '');
 				if (link) socials.push({ id: platform.id, link });
 			}
@@ -134,7 +131,7 @@
 <MdfUI theme="obsidian" class="mdf-profile-editor-host">
 	<ProfileEditor
 		{value}
-		{platforms}
+		{socialLabels}
 		avatarSrc={preview}
 		{images}
 		{saving}

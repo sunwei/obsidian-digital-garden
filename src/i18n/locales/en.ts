@@ -25,6 +25,8 @@ export const en = {
 		profile_add_photo: "Add photo",
 		profile_replace_photo: "Replace photo",
 		profile_socials: "Social links",
+		profile_social_website: "Website",
+		profile_social_email: "Email",
 		profile_overview_has_avatar: "Avatar set",
 		profile_overview_socials: "{{n}} social links",
 		commerce_sync_failed: "Could not refresh store settings. Last published values were kept.",

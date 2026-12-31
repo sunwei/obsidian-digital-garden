@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-	PROFILE_SOCIAL_PLATFORMS,
+	SOCIAL_PLATFORMS,
 	socialLinkFromSuffix,
 	socialSuffixFromLink,
-} from '../src/settings/profile/social-platforms.ts';
+} from '@mdfriday/ui/social-platforms';
 
 describe('social platform suffix helpers', () => {
-	const twitter = PROFILE_SOCIAL_PLATFORMS.find((p) => p.id === 'twitter')!;
-	const email = PROFILE_SOCIAL_PLATFORMS.find((p) => p.id === 'email')!;
-	const website = PROFILE_SOCIAL_PLATFORMS.find((p) => p.id === 'website')!;
+	const twitter = SOCIAL_PLATFORMS.find((p) => p.id === 'twitter')!;
+	const email = SOCIAL_PLATFORMS.find((p) => p.id === 'email')!;
+	const website = SOCIAL_PLATFORMS.find((p) => p.id === 'website')!;
 
 	it('round-trips x.com handles', () => {
 		assert.equal(socialSuffixFromLink(twitter, 'https://x.com/szm_tech'), 'szm_tech');

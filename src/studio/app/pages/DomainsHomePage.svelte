@@ -15,6 +15,9 @@
 		onAdd?: () => void;
 		onAddSlot?: () => void;
 		onSelect?: (domain: DomainRow) => void;
+		actionBusy?: boolean;
+		onUnbind?: (domain: DomainRow) => void;
+		onDelete?: (domain: DomainRow) => void;
 	}
 
 	let {
@@ -27,7 +30,10 @@
 		canAddSlot = false,
 		onAdd,
 		onAddSlot,
-		onSelect
+		onSelect,
+		actionBusy = false,
+		onUnbind,
+		onDelete
 	}: Props = $props();
 
 	const t = $derived.by(() => {
@@ -63,7 +69,14 @@
 		domainLabel={t('domains_col_domain')}
 		typeLabel={t('domains_col_type')}
 		statusLabel={t('domains_col_status')}
-		onSelect={onSelect}
+		actionsLabel={t('domains_col_actions')}
+		moreLabel={t('domains_more', { name: '{{name}}' })}
+		unbindLabel={t('domains_unbind')}
+		deleteLabel={t('domains_delete')}
+		{actionBusy}
+		{onSelect}
+		{onUnbind}
+		{onDelete}
 	/>
 </section>
 

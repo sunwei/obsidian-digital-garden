@@ -25,6 +25,8 @@ export const zhCn = {
 		profile_add_photo: "添加照片",
 		profile_replace_photo: "更换照片",
 		profile_socials: "社交链接",
+		profile_social_website: "网站",
+		profile_social_email: "邮箱",
 		profile_overview_has_avatar: "已设置头像",
 		profile_overview_socials: "{{n}} 个社交链接",
 		commerce_sync_failed: "未能刷新商店设置，已沿用上次成功发布的值。",

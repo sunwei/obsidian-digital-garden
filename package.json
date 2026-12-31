@@ -81,7 +81,7 @@
 	},
 	"dependencies": {
 		"@mdfriday/core": "^26.12.6",
-		"@mdfriday/ui": "^26.12.2",
+		"@mdfriday/ui": "^26.12.3",
 		"jszip": "^3.10.1"
 	}
 }

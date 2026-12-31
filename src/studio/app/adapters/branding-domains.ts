@@ -114,7 +114,7 @@ function metaLabel(
 	return studioT(plugin, 'branding_domain_used_by', { title: domain.boundProject.title });
 }
 
-async function remoteProjectId(plugin: FridayPlugin, projectName: string): Promise<string | null> {
+export async function remoteProjectId(plugin: FridayPlugin, projectName: string): Promise<string | null> {
 	const foundry = plugin.foundryPublishService;
 	if (!foundry || !plugin.absWorkspacePath) return null;
 	try {
