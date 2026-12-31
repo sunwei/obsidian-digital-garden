@@ -114,4 +114,13 @@ export default defineConfig([
 			"no-restricted-globals": "off",
 		},
 	},
+
+	// ── Newsletter math images: MathJax fonts live at app://obsidian.md/lib/… ─
+	// requestUrl only accepts http: and https:, so the font bytes must use fetch.
+	{
+		files: ["src/newsletter/content-image-renderer.ts"],
+		rules: {
+			"no-restricted-globals": "off",
+		},
+	},
 ]);

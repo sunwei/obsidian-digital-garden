@@ -8,11 +8,18 @@ import {
 	parseNoteForNewsletter,
 	parseTestEmailsInput,
 	pickNewsletterTheme,
+	newsletterFromName,
 	slugifyNewsletterIssue,
 } from '../src/newsletter/newsletter-core.ts';
 import type { CatalogEntry } from '../src/theme/types.ts';
 
 describe('newsletter-core', () => {
+	it('newsletterFromName prefers the author, then the site', () => {
+		assert.equal(newsletterFromName(' Sun Wei ', 'Sunday Notes'), 'Sun Wei');
+		assert.equal(newsletterFromName('', 'Sunday Notes'), 'Sunday Notes');
+		assert.equal(newsletterFromName('  ', ''), 'Newsletter');
+	});
+
 	it('slugifyNewsletterIssue normalizes titles and diacritics', () => {
 		assert.equal(slugifyNewsletterIssue('Weekly Notes #12: Café & Friends!'), 'weekly-notes-12-cafe-friends');
 		assert.ok(slugifyNewsletterIssue('   ').startsWith('issue-'));

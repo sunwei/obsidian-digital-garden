@@ -106,6 +106,11 @@ export function buildNewsletterMarkdownWithFrontmatter(
 	return `${lines.join('\n')}${parsed.bodyWithoutFrontmatter.replace(/^\r?\n/, '')}`;
 }
 
+/** Name shown as the sender: the issue author, else the site, else a neutral label. */
+export function newsletterFromName(authorName?: string, siteName?: string): string {
+	return authorName?.trim() || siteName?.trim() || 'Newsletter';
+}
+
 export const NEWSLETTER_DRAFT_FIELDS = [
 	'siteName',
 	'siteUrl',

@@ -47,6 +47,7 @@ import {
 } from '../../../newsletter/newsletter-service';
 import {
 	NEWSLETTER_DRAFT_FIELDS,
+	newsletterFromName,
 	slugifyNewsletterIssue,
 	type NewsletterDraftDefaults
 } from '../../../newsletter/newsletter-core';
@@ -341,7 +342,7 @@ function campaignIdentity(
 				domainId: '',
 				domain: 'mail.example.com',
 				localPart,
-				fromName: plugin.app.vault.getName() || 'Newsletter',
+				fromName: newsletterFromName(draft.authorName, draft.siteName),
 				replyTo: draft.replyTo.trim()
 			};
 		}
@@ -351,7 +352,7 @@ function campaignIdentity(
 		domainId: selected.id,
 		domain: selected.domain,
 		localPart,
-		fromName: plugin.app.vault.getName() || 'Newsletter',
+		fromName: newsletterFromName(draft.authorName, draft.siteName),
 		replyTo: draft.replyTo.trim()
 	};
 }

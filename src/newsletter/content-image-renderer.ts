@@ -74,7 +74,7 @@ async function drawDiagram(mermaid: MermaidLike, source: string): Promise<Newsle
 const fontData = new Map<string, Promise<string>>();
 
 async function readFont(url: string): Promise<string> {
-	// A file inside the Obsidian app, which `requestUrl` cannot read.
+	// MathJax fonts are app:// files inside Obsidian. requestUrl only accepts http and https.
 	const blob = await (await fetch(url)).blob();
 	return new Promise((resolve, reject) => {
 		const reader = new FileReader();
